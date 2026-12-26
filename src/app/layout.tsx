@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Rethink_Sans, Special_Elite } from "next/font/google";
+import { Analytics } from "@vercel/analytics/react";
 import "./globals.css";
 
 const rethink = Rethink_Sans({
@@ -35,7 +36,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           }}
         />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        {process.env.NODE_ENV === "production" && <Analytics />}
+      </body>
     </html>
   );
 }

@@ -15,6 +15,7 @@
     "@mediabunny/aac-encoder": "1.66.8",
     "@mediabunny/flac-encoder": "1.66.8",
     "@mediabunny/mp3-encoder": "1.66.8",
+    "@vercel/analytics": "2.0.1",
     "fflate": "0.8.4",
     "mediabunny": "1.66.8",
     "next": "16.5.3",
