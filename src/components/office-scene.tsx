@@ -40,6 +40,7 @@ type Props = {
   walking: boolean;
   pose: Pose;
   gaze: readonly [number, number] | null;
+  onTeddy?: (el: SVGGElement | null) => void;
   idle: boolean;
   tray: number;
   held: number;
@@ -150,19 +151,22 @@ function Window() {
   );
 }
 
-export function OfficeScene(p: Props) {
+export function gazeVars(spot: Spot, gaze: readonly [number, number] | null) {
+  const [x, y] = SPOTS[spot];
+  if (!gaze) return { gx: 0, gy: 0, hr: 0 };
+  const dx = gaze[0] - x;
+  const dy = gaze[1] - (y + HEAD_Y);
+  return {
+    gx: clamp(dx / 60, -1, 1) * 5,
+    gy: clamp(dy / 60, -1, 1) * 4,
+    hr: clamp(dx / 300, -1, 1) * 7,
+  };
+}
+
+export function OfficeScene({ onTeddy, ...p }: Props) {
   const [x, y] = SPOTS[p.spot];
   const [armL, armR] = ARMS[p.pose];
-  let gx = 0;
-  let gy = 0;
-  let hr = 0;
-  if (p.gaze) {
-    const dx = p.gaze[0] - x;
-    const dy = p.gaze[1] - (y + HEAD_Y);
-    gx = clamp(dx / 60, -1, 1) * 5;
-    gy = clamp(dy / 60, -1, 1) * 4;
-    hr = clamp(dx / 300, -1, 1) * 7;
-  }
+  const { gx, gy, hr } = gazeVars(p.spot, p.gaze);
   const teddyStyle = {
     transform: `translate(${x}px, ${y}px)`,
     transitionDuration: `${p.moveMs}ms`,
@@ -228,6 +232,7 @@ export function OfficeScene(p: Props) {
         <g
           className={`t${p.walking ? " is-walking" : ""}${p.idle ? " is-idle" : ""}`}
           data-pose={p.pose}
+          ref={onTeddy}
           style={teddyStyle}
         >
           <g key={p.hopKey} className={p.hopKey ? "t-bob is-hopping" : "t-bob"}>

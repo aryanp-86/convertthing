@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_PIXELS, LOW_MEMORY_MAX_PIXELS } from "./limits";
 import { ConvertError, type ImageFormat, type TargetFormat, type WorkerRequest, type WorkerResponse } from "./protocol";
 
 export const MAX_BYTES = 100 * 1024 * 1024;
@@ -54,10 +55,8 @@ function onMessage(message: WorkerResponse) {
   if (message.type === "done") job.resolve(new Blob([message.bytes], { type: message.mime }));
   else {
     job.reject(new ConvertError(message.code, message.message));
-    if (message.fatal) {
-      worker?.terminate();
-      worker = null;
-    }
+    worker?.terminate();
+    worker = null;
   }
   pump();
 }
@@ -80,7 +79,9 @@ async function pump() {
     }
     const bytes = await job.file!.arrayBuffer();
     if (current?.job !== job) return;
-    const request: WorkerRequest = { type: "convert", id: job.id, bytes, from: job.from!, to: job.to! };
+    const lowMemory = typeof navigator !== "undefined" && ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
+    const maxTotalPixels = lowMemory ? LOW_MEMORY_MAX_PIXELS : DEFAULT_MAX_PIXELS;
+    const request: WorkerRequest = { type: "convert", id: job.id, bytes, from: job.from!, to: job.to!, maxTotalPixels, lowMemory };
     spawn().postMessage(request, [bytes]);
   } catch {
     crash("Couldn't read the file");

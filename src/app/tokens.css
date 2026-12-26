@@ -55,7 +55,6 @@
   --color-focus: oklch(52% 0.17 50);
   --font-display: var(--font-typewriter), "Special Elite", ui-monospace, monospace;
   --font-body: var(--font-rethink), "Rethink Sans", ui-sans-serif, sans-serif;
-  --font-pen: var(--font-caveat), "Caveat", cursive;
   --font-outlier: var(--font-body);
   --radius-card: 16px;
   --radius-control: 12px;

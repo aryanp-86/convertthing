@@ -1,6 +1,7 @@
 import { initializeImageMagick } from "@imagemagick/magick-wasm";
 import { applyLimits, convertImage, framesToGif } from "./core";
 import { retryable } from "./once";
+import { configurationWithPolicy } from "./policy";
 import { ConvertError, ENGINE_CRASH_MESSAGE, ENGINE_LOAD_MESSAGE, type WorkerRequest, type WorkerResponse } from "./protocol";
 
 const scope = self as unknown as {
@@ -8,15 +9,19 @@ const scope = self as unknown as {
   postMessage(message: WorkerResponse, transfer?: Transferable[]): void;
 };
 
-async function loadWasm(): Promise<Uint8Array> {
-  const url = new URL("@imagemagick/magick-wasm/magick.wasm", import.meta.url);
-  const response = await fetch(url.href);
-  if (!response.ok) throw new Error(`Couldn't load the image engine (${response.status})`);
-  return new Uint8Array(await response.arrayBuffer());
+async function loadWasm(): Promise<WebAssembly.Module | Uint8Array> {
+  const url = new URL("@imagemagick/magick-wasm/magick.wasm", import.meta.url).href;
+  try {
+    return await WebAssembly.compileStreaming(fetch(url));
+  } catch {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Couldn't load the image engine (${response.status})`);
+    return new Uint8Array(await response.arrayBuffer());
+  }
 }
 
 const init = retryable(async () => {
-  await initializeImageMagick(await loadWasm());
+  await initializeImageMagick(await loadWasm(), configurationWithPolicy());
   applyLimits();
   scope.postMessage({ type: "ready" });
 });
@@ -38,7 +43,8 @@ scope.onmessage = async (event) => {
     const { bytes, mime } =
       message.type === "gif-frames"
         ? framesToGif(message.frames.map((f) => new Uint8Array(f)), message.width, message.height, message.delayCs)
-        : convertImage(new Uint8Array(message.bytes), message.from, message.to);
+        : (applyLimits(message.lowMemory),
+          convertImage(new Uint8Array(message.bytes), message.from, message.to, { maxTotalPixels: message.maxTotalPixels }));
     const buffer = bytes.buffer as ArrayBuffer;
     scope.postMessage({ type: "done", id, bytes: buffer, mime }, [buffer]);
   } catch (error) {

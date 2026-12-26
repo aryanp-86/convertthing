@@ -1,0 +1,2 @@
+export const DEFAULT_MAX_PIXELS = 400_000_000;
+export const LOW_MEMORY_MAX_PIXELS = 150_000_000;

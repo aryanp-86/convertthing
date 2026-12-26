@@ -1,20 +1,73 @@
 // @vitest-environment node
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { buildDownload, dedupe, outputName, zipLevel } from "./package";
+import { buildDownload, dedupe, outputName, safeName, zipLevel } from "./package";
 
 describe("outputName", () => {
   it("replaces or appends the extension", () => {
     expect(outputName("photo.png", "jpg")).toBe("photo.jpg");
     expect(outputName("my.photo.PNG", "webp")).toBe("my.photo.webp");
     expect(outputName("noext", "jpg")).toBe("noext.jpg");
-    expect(outputName(".hidden", "png")).toBe(".hidden.png");
+    expect(outputName(".hidden", "png")).toBe("hidden.png");
+    expect(outputName("..\\..\\Startup\\evil.png", "jpg")).toBe("_.._Startup_evil.jpg");
   });
 });
 
 describe("dedupe", () => {
   it("numbers repeats case-insensitively", () => {
     expect(dedupe(["a.jpg", "A.JPG", "b.jpg", "a.jpg"])).toEqual(["a.jpg", "A (2).JPG", "b.jpg", "a (3).jpg"]);
+  });
+  it("never reuses a name that a later original already holds", () => {
+    expect(dedupe(["a.jpg", "a.jpg", "a (2).jpg"])).toEqual(["a.jpg", "a (3).jpg", "a (2).jpg"]);
+  });
+  it("keeps incrementing until the name is free", () => {
+    expect(dedupe(["a.jpg", "a.jpg", "a.jpg", "a (2).jpg", "a (3).jpg"])).toEqual(["a.jpg", "a (4).jpg", "a (5).jpg", "a (2).jpg", "a (3).jpg"]);
+  });
+  it("handles names without an extension", () => {
+    expect(dedupe(["x", "x", "X"])).toEqual(["x", "x (2)", "X (3)"]);
+  });
+  it("yields unique names case-insensitively", () => {
+    const out = dedupe(["A.png", "a.PNG", "a (2).png", "A (2).PNG", "a.png"]);
+    expect(new Set(out.map((n) => n.toLowerCase())).size).toBe(out.length);
+  });
+});
+
+describe("safeName", () => {
+  it("leaves ordinary names alone", () => expect(safeName("Holiday photo (1).jpg")).toBe("Holiday photo (1).jpg"));
+  it("neutralises path traversal", () => {
+    expect(safeName("..\\..\\Startup\\evil.jpg")).toBe("_.._Startup_evil.jpg");
+    expect(safeName("a/b.png")).toBe("a_b.png");
+    expect(safeName("c:\\x*?\"<>|.png")).toBe("c__x______.png");
+  });
+  it("prefixes Windows reserved names", () => {
+    expect(safeName("CON.jpg")).toBe("_CON.jpg");
+    expect(safeName("nul")).toBe("_nul");
+    expect(safeName("com1.tar.gz")).toBe("_com1.tar.gz");
+    expect(safeName("LPT9.png")).toBe("_LPT9.png");
+    expect(safeName("console.png")).toBe("console.png");
+  });
+  it("strips bidi controls", () => {
+    expect(safeName("photo\u202Egpj.exe")).toBe("photogpj.exe");
+    expect(safeName("a\u200Eb\u2066c\u2069.png")).toBe("abc.png");
+  });
+  it("replaces control characters", () => expect(safeName("a\u0000b\u001fc\u0085d.png")).toBe("a_b_c_d.png"));
+  it("trims dots and spaces", () => {
+    expect(safeName("...")).toBe("file");
+    expect(safeName("  .hidden.png  ")).toBe("hidden.png");
+    expect(safeName("name. .")).toBe("name");
+    expect(safeName("")).toBe("file");
+  });
+  it("truncates to 200 UTF-8 bytes and keeps the extension", () => {
+    const out = safeName(`${"a".repeat(400)}.jpg`);
+    expect(new TextEncoder().encode(out).length).toBeLessThanOrEqual(200);
+    expect(out.endsWith(".jpg")).toBe(true);
+  });
+  it("never splits a surrogate pair at the boundary", () => {
+    for (const pad of [190, 191, 192, 193, 194, 195, 196]) {
+      const out = safeName(`${"a".repeat(pad)}\u{1F600}\u{1F600}.png`);
+      expect(new TextEncoder().encode(out).length).toBeLessThanOrEqual(200);
+      expect(out).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    }
   });
 });
 
@@ -43,5 +96,27 @@ describe("buildDownload", () => {
     const files = unzipSync(new Uint8Array(await out.blob.arrayBuffer()));
     expect(Object.keys(files).sort()).toEqual(["a (2).jpg", "a.jpg", "b.bmp"]);
     expect(new TextDecoder().decode(files["b.bmp"])).toBe("three");
+  });
+
+  it("keeps prototype-like names as real zip entries", async () => {
+    const names = ["__proto__", "constructor", "toString"];
+    const out = await buildDownload(names.map((name, i) => ({ name, blob: new Blob([`body-${i}`]), format: "png" })));
+    const files = unzipSync(new Uint8Array(await out.blob.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual([...names].sort());
+    names.forEach((name, i) => expect(new TextDecoder().decode(files[name])).toBe(`body-${i}`));
+  });
+
+  it("round-trips stored and deflated entries byte for byte", async () => {
+    const random = new Uint8Array(70_000).map((_, i) => (i * 2654435761) >>> 24);
+    const text = new TextEncoder().encode("wav ".repeat(50_000));
+    const out = await buildDownload([
+      { name: "a.png", blob: new Blob([random]), format: "png" },
+      { name: "b.wav", blob: new Blob([text]), format: "wav" },
+      { name: "empty.bmp", blob: new Blob([]), format: "bmp" },
+    ]);
+    const files = unzipSync(new Uint8Array(await out.blob.arrayBuffer()));
+    expect(Array.from(files["a.png"])).toEqual(Array.from(random));
+    expect(Array.from(files["b.wav"])).toEqual(Array.from(text));
+    expect(files["empty.bmp"].length).toBe(0);
   });
 });

@@ -5,12 +5,13 @@ import { convert, preload } from "@/lib/convert/engine";
 import { LEGACY_MEDIA_EXTENSIONS, producibleTargets, sharedProducible, type MediaFormat, type MediaSourceInfo, type MediaTarget } from "@/lib/convert/media-plan";
 import { convertMedia } from "@/lib/convert/media-engine";
 import { probeMedia } from "@/lib/convert/media-probe";
+import { mapPool } from "@/lib/convert/pool";
 import { buildDownload, outputName, saveBlob, type Output } from "@/lib/convert/package";
 import type { ConvertError, ImageFormat, TargetFormat } from "@/lib/convert/protocol";
 import { sniffImage } from "@/lib/convert/sniff";
 import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetsFor, type FileKind } from "@/lib/formats";
 import { FormatSelect } from "./format-select";
-import { BUBBLE, DESK_PANEL, LOOK, OfficeScene, SCREEN, SIGN, VIEW_W, type Pose, type Spot } from "./office-scene";
+import { BUBBLE, DESK_PANEL, gazeVars, LOOK, OfficeScene, SCREEN, SIGN, VIEW_W, type Pose, type Spot } from "./office-scene";
 
 type Status = "idle" | "queued" | "working" | "done" | "skipped" | "failed";
 type Item = {
@@ -34,6 +35,8 @@ type Gaze = readonly [number, number] | null;
 const VIEW_Y = -170;
 const VIEW_H = 820;
 const MAX_SHEETS = 3;
+const MAX_FILES = 200;
+const INTAKE_CONCURRENCY = 4;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes("Files"));
 const plural = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
@@ -103,7 +106,15 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const frame = useRef(0);
   const reduced = useRef(false);
   const spotRef = useRef<Spot>("desk");
-  const pending = useRef<Promise<Item>[]>([]);
+  const teddyEl = useRef<SVGGElement | null>(null);
+  const setTeddy = useCallback((el: SVGGElement | null) => {
+    teddyEl.current = el;
+  }, []);
+  const pointerOn = useRef(false);
+  const lookRef = useRef<Gaze>(null);
+  const pending = useRef<Promise<Item[]>[]>([]);
+  const pendingCount = useRef(0);
+  const capNote = useRef("");
   const convertingRef = useRef(false);
   const warmed = useRef(false);
   const itemsRef = useRef<Item[]>([]);
@@ -152,6 +163,36 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     return [pt.x, pt.y];
   }, []);
 
+  const writeGaze = useCallback((g: Gaze) => {
+    const el = teddyEl.current;
+    if (!el) return;
+    const { gx, gy, hr } = gazeVars(spotRef.current, g);
+    el.style.setProperty("--gx", String(gx));
+    el.style.setProperty("--gy", String(gy));
+    el.style.setProperty("--hr", `${hr}deg`);
+  }, []);
+
+  const releasePointer = useCallback(() => {
+    if (!pointerOn.current) return;
+    pointerOn.current = false;
+    writeGaze(lookRef.current);
+    setPointer(null);
+  }, [writeGaze]);
+
+  const trackPointer = useCallback(
+    (clientX: number, clientY: number) => {
+      cancelAnimationFrame(frame.current);
+      frame.current = requestAnimationFrame(() => {
+        const g = toView(clientX, clientY);
+        if (!g) return releasePointer();
+        if (pointerOn.current) return writeGaze(g);
+        pointerOn.current = true;
+        setPointer(g);
+      });
+    },
+    [toView, writeGaze, releasePointer],
+  );
+
   const deliver = useCallback(
     async (list: FileList | null | undefined) => {
       if (!list?.length) return;
@@ -159,12 +200,24 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
         setStatus("Gon is busy converting. Add files when he is done.");
         return;
       }
-      const added = Array.from(list, (file) => buildItem(file, `f${seq.current++}`));
-      pending.current.push(...added);
+      const room = Math.max(0, MAX_FILES - itemsRef.current.length - pendingCount.current);
+      const files = Array.from(list);
+      const accepted = files.slice(0, room);
+      const leftOut = files.length - accepted.length;
+      const capMessage = leftOut
+        ? `Gon can hold ${MAX_FILES} files at a time. ${leftOut} ${leftOut === 1 ? "file was" : "files were"} left out.`
+        : "";
+      if (!accepted.length) {
+        setStatus(capMessage);
+        return;
+      }
+      capNote.current = capMessage;
+      pendingCount.current += accepted.length;
+      pending.current.push(mapPool(accepted, INTAKE_CONCURRENCY, (file) => buildItem(file, `f${seq.current++}`)));
       setDownload(null);
-      setStatus(`${plural(added.length)} handed to Gon at the front desk.`);
+      setStatus(`${plural(accepted.length)} handed to Gon at the front desk.${capMessage ? ` ${capMessage}` : ""}`);
       const token = ++run.current;
-      const sheets = Math.min(pending.current.length, MAX_SHEETS);
+      const sheets = Math.min(pendingCount.current, MAX_SHEETS);
       const alive = () => run.current === token;
       const pause = async (n: number) => {
         await wait(reduced.current ? 0 : n);
@@ -198,9 +251,10 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setFlying(sheets);
       setFlightKey((k) => k + 1);
       if (!(await pause(620))) return;
-      const arrived = await Promise.all(pending.current);
+      const arrived = (await Promise.all(pending.current)).flat();
       if (!alive()) return;
       pending.current = [];
+      pendingCount.current = 0;
       setFlying(0);
       setItems((prev) => [...prev.map(clearRun), ...arrived]);
       setPose("rest");
@@ -209,15 +263,16 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       const all = [...itemsRef.current, ...arrived];
       const kind = sharedKindOf(all);
       const unreadable = arrived.filter(isBad).length;
-      const note = unreadable ? ` ${unreadable === 1 ? "1 file" : `${unreadable} files`} couldn't be read as an image.` : "";
+      const note = unreadable ? ` ${unreadable === 1 ? "1 file" : `${unreadable} files`} couldn't be read.` : "";
       const ask = all.some((i) => i.targets.length > 0)
         ? kind
           ? " Pick a format."
           : " Pick a format for each."
         : "";
       setStatus(
-        `Gon put ${kind && !unreadable ? noun(kind, arrived.length) : plural(arrived.length)} on the converter.${note}${ask}`,
+        `Gon put ${kind && !unreadable ? noun(kind, arrived.length) : plural(arrived.length)} on the converter.${note}${ask}${capNote.current ? ` ${capNote.current}` : ""}`,
       );
+      capNote.current = "";
       if (!(await pause(1400))) return;
       setLook(null);
     },
@@ -241,7 +296,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       prev.map((i) => {
         const job = jobs.find((j) => j.item.id === i.id);
         if (!job) return i;
-        if (ownFormat(i.ext) === job.to) return { ...i, status: "skipped", output: { blob: i.file, name: i.file.name } };
+        if (ownFormat(i.ext) === job.to) return { ...i, status: "skipped", output: { blob: i.file, name: outputName(i.file.name, job.to) } };
         return { ...i, status: "queued", error: undefined, output: undefined };
       }),
     );
@@ -302,7 +357,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           converted += 1;
           outputs.push({ ...r, format: to });
         } else {
-          outputs.push({ name: item.file.name, blob: item.file, format: ownFormat(item.ext) });
+          outputs.push({ name: outputName(item.file.name, to), blob: item.file, format: ownFormat(item.ext) });
         }
       }
       const skipped = jobs.length - todo.length;
@@ -366,11 +421,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     sync();
     mq.addEventListener("change", sync);
 
-    const aim = (e: DragEvent) => {
-      cancelAnimationFrame(frame.current);
-      const { clientX, clientY } = e;
-      frame.current = requestAnimationFrame(() => setPointer(toView(clientX, clientY)));
-    };
+    const aim = (e: DragEvent) => trackPointer(e.clientX, e.clientY);
     const enter = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
@@ -388,14 +439,14 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       depth.current = Math.max(0, depth.current - 1);
       if (depth.current) return;
       setDragging(false);
-      setPointer(null);
+      releasePointer();
     };
     const drop = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth.current = 0;
       setDragging(false);
-      setPointer(null);
+      releasePointer();
       deliver(e.dataTransfer?.files);
     };
     const events = [
@@ -416,13 +467,17 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       io.disconnect();
       cancelAnimationFrame(frame.current);
     };
-  }, [deliver, toView]);
+  }, [deliver, trackPointer, releasePointer]);
 
   useEffect(() => {
     if (warmed.current || !items.some(canRun)) return;
     warmed.current = true;
     preload();
   }, [items]);
+
+  useEffect(() => {
+    lookRef.current = look;
+  }, [look]);
 
   useEffect(() => {
     itemsRef.current = items;
@@ -478,12 +533,10 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
         style={sceneBox}
         onPointerMove={(e) => {
           if (busy || dragging || e.pointerType !== "mouse") return;
-          const { clientX, clientY } = e;
-          cancelAnimationFrame(frame.current);
-          frame.current = requestAnimationFrame(() => setPointer(toView(clientX, clientY)));
+          trackPointer(e.clientX, e.clientY);
         }}
         onPointerLeave={() => {
-          if (!dragging) setPointer(null);
+          if (!dragging) releasePointer();
         }}
       >
         <div className="sign">
@@ -503,6 +556,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
             walking={walking}
             pose={pose}
             gaze={gaze}
+            onTeddy={setTeddy}
             idle={!gaze && !walking && !busy}
             tray={tray}
             held={held}

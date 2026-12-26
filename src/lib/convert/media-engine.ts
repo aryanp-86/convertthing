@@ -1,13 +1,15 @@
 import { encodeGif } from "./engine";
-import { planMedia, type MediaSourceInfo, type MediaTarget } from "./media-plan";
+import { planMedia, type MediaProbe, type MediaSourceInfo, type MediaTarget } from "./media-plan";
 import { ConvertError, type MediaWorkerRequest, type MediaWorkerResponse } from "./protocol";
 
 export const MAX_MEDIA_BYTES = 2 * 1024 * 1024 * 1024;
 const STALL_MS = 60_000;
+export const PROBE_TIMEOUT_MS = 5000;
 
 export type MediaResult = { blob: Blob; remuxed: boolean; trimmed: boolean };
 
-type Job = {
+type ConvertJob = {
+  kind: "convert";
   id: number;
   file: File;
   info: MediaSourceInfo;
@@ -16,6 +18,15 @@ type Job = {
   resolve: (result: MediaResult) => void;
   reject: (error: ConvertError) => void;
 };
+
+type ProbeJob = {
+  kind: "probe";
+  id: number;
+  file: File;
+  resolve: (result: MediaProbe | null) => void;
+};
+
+type Job = ConvertJob | ProbeJob;
 
 let worker: Worker | null = null;
 let nextId = 1;
@@ -32,10 +43,16 @@ function spawn(): Worker {
   return w;
 }
 
+function discardWorker() {
+  worker?.terminate();
+  worker = null;
+}
+
 function arm() {
   if (!current) return;
   window.clearTimeout(current.timer);
-  current.timer = window.setTimeout(() => crash("Conversion stalled"), STALL_MS);
+  const probing = current.job.kind === "probe";
+  current.timer = window.setTimeout(() => crash(probing ? "Probe timed out" : "Conversion stalled"), probing ? PROBE_TIMEOUT_MS : STALL_MS);
 }
 
 function finish(): Job | null {
@@ -46,17 +63,29 @@ function finish(): Job | null {
   return job;
 }
 
+function settleFailure(job: Job | null, message: string) {
+  if (!job) return;
+  if (job.kind === "probe") job.resolve(null);
+  else job.reject(new ConvertError("failed", message));
+}
+
 function crash(message: string) {
-  worker?.terminate();
-  worker = null;
-  finish()?.reject(new ConvertError("failed", message));
+  discardWorker();
+  settleFailure(finish(), message);
   pump();
 }
 
 async function onMessage(message: MediaWorkerResponse) {
   if (!current || current.job.id !== message.id) return;
-  arm();
   const job = current.job;
+  if (job.kind === "probe") {
+    if (message.type !== "probe") return;
+    finish();
+    job.resolve(message.result);
+    pump();
+    return;
+  }
+  arm();
   if (message.type === "progress") {
     job.onProgress?.(message.value);
     return;
@@ -75,20 +104,19 @@ async function onMessage(message: MediaWorkerResponse) {
     } catch (error) {
       if (current?.job !== job) return;
       finish();
+      discardWorker();
       job.reject(error instanceof ConvertError ? error : new ConvertError("failed", "Conversion failed"));
     }
     pump();
     return;
   }
-  finish();
   if (message.type === "done") {
+    finish();
     job.resolve({ blob: new Blob([message.bytes], { type: message.mime }), remuxed: message.remuxed, trimmed: false });
-  } else {
+  } else if (message.type === "error") {
+    finish();
     job.reject(new ConvertError(message.code, message.message));
-    if (message.fatal) {
-      worker?.terminate();
-      worker = null;
-    }
+    discardWorker();
   }
   pump();
 }
@@ -97,6 +125,14 @@ function pump() {
   if (current) return;
   const job = queue.shift();
   if (!job) return;
+  if (job.kind === "probe") {
+    current = { job, timer: 0 };
+    arm();
+    const hang = process.env.NODE_ENV !== "production" && (window as unknown as { __hangMediaProbe?: boolean }).__hangMediaProbe;
+    const request: MediaWorkerRequest = { type: "probe", id: job.id, file: job.file, hang: hang || undefined };
+    spawn().postMessage(request);
+    return;
+  }
   const plan = planMedia(job.info, job.to);
   if (!plan.ok) {
     job.reject(new ConvertError("unsupported", plan.message));
@@ -108,6 +144,13 @@ function pump() {
   spawn().postMessage(request);
 }
 
+export function probeInWorker(file: File): Promise<MediaProbe | null> {
+  return new Promise((resolve) => {
+    queue.push({ kind: "probe", id: nextId++, file, resolve });
+    pump();
+  });
+}
+
 export function convertMedia(
   file: File,
   info: MediaSourceInfo,
@@ -116,7 +159,7 @@ export function convertMedia(
 ): Promise<MediaResult> {
   if (file.size > MAX_MEDIA_BYTES) return Promise.reject(new ConvertError("too_large", "Over 2 GB"));
   return new Promise<MediaResult>((resolve, reject) => {
-    queue.push({ id: nextId++, file, info, to, onProgress, resolve, reject });
+    queue.push({ kind: "convert", id: nextId++, file, info, to, onProgress, resolve, reject });
     pump();
   });
 }

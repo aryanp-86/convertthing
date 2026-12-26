@@ -3,10 +3,19 @@ import {
   AdtsOutputFormat,
   BlobSource,
   BufferTarget,
+  AdtsInputFormat,
   CanvasSink,
   Conversion,
+  FlacInputFormat,
   FlacOutputFormat,
   Input,
+  MatroskaInputFormat,
+  Mp3InputFormat,
+  Mp4InputFormat,
+  OggInputFormat,
+  QuickTimeInputFormat,
+  WaveInputFormat,
+  WebMInputFormat,
   MkvOutputFormat,
   MovOutputFormat,
   Mp3OutputFormat,
@@ -23,7 +32,7 @@ import {
   type OutputFormat,
   type VideoCodec,
 } from "mediabunny";
-import { discardMessage, fitInside, gifTimestamps, planGif, type Container, type Plan } from "./media-plan";
+import { discardMessage, fitInside, gifTimestamps, mapFormat, planGif, type Container, type MediaProbe, type Plan } from "./media-plan";
 import { ConvertError, type MediaWorkerRequest, type MediaWorkerResponse } from "./protocol";
 
 const scope = self as unknown as {
@@ -66,7 +75,9 @@ function throttle(post: (value: number) => void) {
   };
 }
 
-async function runGif(message: MediaWorkerRequest, input: Input) {
+type ConvertRequest = Extract<MediaWorkerRequest, { type: "convert" }>;
+
+async function runGif(message: ConvertRequest, input: Input) {
   const { id } = message;
   const track = await input.getPrimaryVideoTrack();
   if (!track) throw new ConvertError("unsupported", "No video track found");
@@ -98,7 +109,7 @@ async function runGif(message: MediaWorkerRequest, input: Input) {
   );
 }
 
-async function runConversion(message: MediaWorkerRequest, input: Input) {
+async function runConversion(message: ConvertRequest, input: Input) {
   const { id } = message;
   const plan = message.plan as Plan;
   const format = FORMATS[plan.container as Exclude<Container, "gif">]();
@@ -159,9 +170,55 @@ async function runConversion(message: MediaWorkerRequest, input: Input) {
   );
 }
 
+function inputTag(format: unknown): string {
+  if (format instanceof WebMInputFormat) return "webm";
+  if (format instanceof MatroskaInputFormat) return "mkv";
+  if (format instanceof QuickTimeInputFormat) return "mov";
+  if (format instanceof Mp4InputFormat) return "mp4";
+  if (format instanceof OggInputFormat) return "ogg";
+  if (format instanceof Mp3InputFormat) return "mp3";
+  if (format instanceof WaveInputFormat) return "wav";
+  if (format instanceof FlacInputFormat) return "flac";
+  if (format instanceof AdtsInputFormat) return "aac";
+  return "other";
+}
+
+async function probe(file: File): Promise<MediaProbe | null> {
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  try {
+    const format = await input.getFormat();
+    const [video, audio] = await Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()]);
+    if (!video && !audio) return null;
+    const source = mapFormat(inputTag(format), video !== null);
+    if (!source) return null;
+    return {
+      kind: video ? "video" : "audio",
+      source,
+      hasVideo: video !== null,
+      hasAudio: audio !== null,
+      width: video ? await video.getDisplayWidth() : undefined,
+      height: video ? await video.getDisplayHeight() : undefined,
+      durationS: (await input.getDurationFromMetadata()) ?? 0,
+      videoCodec: video ? ((await video.getCodec()) ?? undefined) : undefined,
+      audioCodec: audio ? ((await audio.getCodec()) ?? undefined) : undefined,
+    };
+  } finally {
+    input.dispose();
+  }
+}
+
 scope.onmessage = async (event) => {
   const message = event.data;
   const { id } = message;
+  if (message.type === "probe") {
+    if (message.hang) return;
+    try {
+      scope.postMessage({ type: "probe", id, result: await probe(message.file) });
+    } catch {
+      scope.postMessage({ type: "probe", id, result: null });
+    }
+    return;
+  }
   const input = new Input({ source: new BlobSource(message.file), formats: ALL_FORMATS });
   try {
     if ((message.plan as Plan).container === "gif") await runGif(message, input);

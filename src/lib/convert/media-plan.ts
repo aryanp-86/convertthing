@@ -12,6 +12,8 @@ export type MediaSourceInfo = {
   durationS: number;
 };
 
+export type MediaProbe = MediaSourceInfo & { videoCodec?: string; audioCodec?: string };
+
 export type GifPlan = {
   width: number;
   height: number;

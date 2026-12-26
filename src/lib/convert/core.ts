@@ -11,6 +11,7 @@ import {
   type IMagickImage,
   type MagickFormat as MagickFormatName,
 } from "@imagemagick/magick-wasm";
+import { DEFAULT_MAX_PIXELS } from "./limits";
 import { ConvertError, type ImageFormat, type TargetFormat } from "./protocol";
 
 const READ: Record<ImageFormat, MagickFormatName> = {
@@ -24,7 +25,7 @@ const READ: Record<ImageFormat, MagickFormatName> = {
   avif: MagickFormat.Avif,
   heic: MagickFormat.Heic,
   jxl: MagickFormat.Jxl,
-  svg: MagickFormat.Svg,
+  svg: MagickFormat.Msvg,
 };
 
 const WRITE: Record<TargetFormat, { format: MagickFormatName; mime: string }> = {
@@ -45,11 +46,21 @@ const ICO_MAX = 256;
 
 export const LIMITS = { width: 20000, height: 20000, area: 200_000_000, frames: 500 };
 
-export function applyLimits() {
+const MIB = 1024 * 1024;
+
+export const MEMORY_LIMITS = {
+  normal: { memory: BigInt(1024 * MIB), disk: BigInt(512 * MIB) },
+  low: { memory: BigInt(512 * MIB), disk: BigInt(256 * MIB) },
+};
+
+export function applyLimits(lowMemory = false) {
   ResourceLimits.width = BigInt(LIMITS.width);
   ResourceLimits.height = BigInt(LIMITS.height);
   ResourceLimits.area = BigInt(LIMITS.area);
   ResourceLimits.listLength = BigInt(LIMITS.frames);
+  const { memory, disk } = lowMemory ? MEMORY_LIMITS.low : MEMORY_LIMITS.normal;
+  ResourceLimits.memory = memory;
+  ResourceLimits.disk = disk;
 }
 
 const MAGICK_MESSAGE = /@ (error|warning)\/|Exceeds|ImproperImageHeader|CorruptImage/;
@@ -83,14 +94,34 @@ function prepare(image: IMagickImage, to: TargetFormat) {
   if (quality) image.quality = quality;
 }
 
+
+function decodedPixels(input: Uint8Array, settings: MagickReadSettings, firstFrameOnly: boolean): number {
+  const frames = MagickImageCollection.create();
+  try {
+    frames.ping(input, settings);
+    let total = 0;
+    for (const frame of frames) {
+      total += Math.max(frame.width, frame.page.width) * Math.max(frame.height, frame.page.height);
+      if (firstFrameOnly) break;
+    }
+    return total;
+  } finally {
+    frames.dispose();
+  }
+}
+
 export function convertImage(
   input: Uint8Array,
   from: ImageFormat,
   to: TargetFormat,
+  options: { maxTotalPixels?: number } = {},
 ): { bytes: Uint8Array; mime: string } {
   const target = WRITE[to];
   try {
     const settings = new MagickReadSettings({ format: READ[from] });
+    if (decodedPixels(input, settings, !MULTI.has(to)) > (options.maxTotalPixels ?? DEFAULT_MAX_PIXELS)) {
+      throw new ConvertError("too_large", "Image is too large to convert");
+    }
     if (MULTI.has(to)) {
       return ImageMagick.readCollection(input, settings, (images) => {
         if (images.length > 1 && (to === "gif" || to === "webp")) images.coalesce();

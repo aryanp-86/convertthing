@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ImageMagick, initializeImageMagick, type IMagickColor, MagickColors, MagickFormat, MagickImage, MagickImageCollection, MagickReadSettings, Orientation } from "@imagemagick/magick-wasm";
 import { applyLimits, convertImage, framesToGif } from "./core";
+import { configurationWithPolicy } from "./policy";
+import { ResourceLimits } from "@imagemagick/magick-wasm";
 import { ConvertError, type ImageFormat, type TargetFormat } from "./protocol";
 import { sniffImage } from "./sniff";
 
@@ -30,7 +32,7 @@ const frames = (bytes: Uint8Array, format: ImageFormat) =>
 let oversize: Uint8Array;
 
 beforeAll(async () => {
-  await initializeImageMagick(readFileSync(require.resolve("@imagemagick/magick-wasm/magick.wasm")));
+  await initializeImageMagick(readFileSync(require.resolve("@imagemagick/magick-wasm/magick.wasm")), configurationWithPolicy());
   oversize = ImageMagick.read(MagickColors.Red, 25000, 10, (i) => i.write(MagickFormat.Bmp, (d) => d.slice()));
   applyLimits();
 }, 60_000);
@@ -154,5 +156,58 @@ describe("framesToGif", () => {
 
   it("refuses frame sets over the memory budget", () => {
     expect(() => framesToGif(new Array(200).fill(new Uint8Array(1)), 1000, 800, 8)).toThrow(ConvertError);
+  });
+});
+
+describe("memory bound", () => {
+  const bigGif = () => {
+    const collection = MagickImageCollection.create();
+    for (let i = 0; i < 10; i++) {
+      const frame = MagickImage.create(i % 2 ? MagickColors.Red : MagickColors.Blue, 1000, 1000);
+      frame.animationDelay = 5;
+      collection.push(frame);
+    }
+    const bytes = collection.write(MagickFormat.Gif, (d) => d.slice());
+    collection.dispose();
+    return bytes;
+  };
+
+  it("rejects an animation whose decoded frames exceed the cap", () => {
+    const gif = bigGif();
+    try {
+      convertImage(gif, "gif", "gif", { maxTotalPixels: 5_000_000 });
+      throw new Error("did not throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConvertError);
+      expect((error as ConvertError).code).toBe("too_large");
+    }
+  });
+
+  it("counts only the first frame for single-frame targets", () => {
+    const gif = bigGif();
+    const { bytes } = convertImage(gif, "gif", "png", { maxTotalPixels: 5_000_000 });
+    expect(sniffImage(bytes)).toBe("png");
+  });
+
+  it("accepts the same animation under a larger cap", () => {
+    const { bytes } = convertImage(bigGif(), "gif", "webp", { maxTotalPixels: 50_000_000 });
+    expect(sniffImage(bytes)).toBe("webp");
+  });
+});
+
+describe("pixel cache limits", () => {
+  it("turns an exhausted pixel cache into a clean too_large error", () => {
+    const bmp = ImageMagick.read(MagickColors.Red, 4000, 4000, (i) => i.write(MagickFormat.Bmp, (d) => d.slice()));
+    ResourceLimits.memory = BigInt(32 * 1024 * 1024);
+    ResourceLimits.disk = BigInt(8 * 1024 * 1024);
+    try {
+      convertImage(bmp, "bmp", "png");
+      throw new Error("did not throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConvertError);
+      expect((error as ConvertError).code).toBe("too_large");
+    } finally {
+      applyLimits();
+    }
   });
 });

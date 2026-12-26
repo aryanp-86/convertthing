@@ -164,9 +164,9 @@
   bottom: 72%;
   translate: -50% 0;
   rotate: -4deg;
-  font: 600 1.2em/1 var(--font-pen);
-  color: var(--color-stamp);
-  white-space: nowrap;
+  width: calc(1.2em * 2.529);
+  height: 1.2em;
+  fill: var(--color-stamp);
   pointer-events: none;
 }
 .wordmark__caret {
