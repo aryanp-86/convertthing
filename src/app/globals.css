@@ -54,6 +54,10 @@
   position: fixed;
   z-index: var(--z-sticky);
 }
+.wordmark,
+.mode-pill {
+  position: absolute;
+}
 .mode-pill {
   top: var(--space-lg);
   right: var(--space-lg);
@@ -1218,6 +1222,15 @@
   }
   .mode-pill__label {
     padding: 0 var(--space-sm);
+  }
+  .panel__count {
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+  .panel__act .btn,
+  .panel__act .select__trigger {
+    padding-inline: var(--space-sm);
+    font-size: var(--text-sm);
   }
 }
 @media (prefers-reduced-motion: reduce) {
