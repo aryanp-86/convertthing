@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { detect, formatBytes, KIND_LABEL, targetsFor, type FileKind } from "@/lib/formats";
-import { DESK_PANEL, LOOK, OfficeScene, SCREEN, SIGN, type Pose, type Spot } from "./office-scene";
+import { BUBBLE, DESK_PANEL, LOOK, OfficeScene, SCREEN, SIGN, VIEW_W, type Pose, type Spot } from "./office-scene";
 
 type Item = { id: string; file: File; ext: string; kind: FileKind; targets: string[]; target: string };
 type Gaze = readonly [number, number] | null;
 
-const VIEW_Y = -80;
-const VIEW_W = 1200;
-const VIEW_H = 600;
+const VIEW_Y = -170;
+const VIEW_H = 820;
 const MAX_SHEETS = 3;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes("Files"));
@@ -22,7 +21,7 @@ const box = (prefix: string, r: { x: number; y: number; w: number; h: number }) 
   [`--${prefix}h`]: `${(r.h / VIEW_H) * 100}%`,
 });
 
-const sceneBox = { ...box("p", SCREEN), ...box("d", DESK_PANEL), ...box("s", SIGN) } as CSSProperties;
+const sceneBox = { ...box("p", SCREEN), ...box("d", DESK_PANEL), ...box("s", SIGN), ...box("b", BUBBLE) } as CSSProperties;
 
 export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const inputId = useId();
@@ -103,7 +102,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setHopKey((k) => k + 1);
       if (spotRef.current !== "desk") {
         setPose("rest");
-        if (spotRef.current === "machine" && !(await walk("out", 360, token))) return;
+        if (spotRef.current === "machine" && !(await walk("out", 480, token))) return;
         if (!(await walk("desk", 360, token))) return;
       }
       if (!(await pause(220))) return;
@@ -114,7 +113,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setPose("carry");
       setLook(LOOK.hopper);
       if (!(await walk("out", 420, token))) return;
-      if (!(await walk("machine", 380, token))) return;
+      if (!(await walk("machine", 520, token))) return;
       setPose("toss");
       if (!(await pause(280))) return;
       setHeld(0);
@@ -168,7 +167,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     const token = ++run.current;
     setBusy(true);
     setPose("rest");
-    if (!(await walk("out", 380, token))) return;
+    if (!(await walk("out", 520, token))) return;
     if (!(await walk("desk", 380, token))) return;
     setBusy(false);
   };
@@ -282,6 +281,12 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
         </svg>
 
         <div className="desk-front">
+          <p className="desk-front__hint">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M9 2v8M5.5 6.5 9 10l3.5-3.5M2.5 11v3.5h13V11" />
+            </svg>
+            {dragging ? "Let go to hand it over" : "Drop files anywhere"}
+          </p>
           <input
             ref={inputRef}
             id={inputId}
@@ -293,10 +298,16 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
               e.currentTarget.value = "";
             }}
           />
-          <label htmlFor={inputId} className={screenOn ? "btn" : "btn btn--primary"}>
+          <label htmlFor={inputId} className={screenOn ? "stamp" : "stamp stamp--ink"}>
             {screenOn ? "Add more files" : "Choose files"}
           </label>
         </div>
+
+        {spot === "desk" && !busy && (
+          <p key={dragging ? "drag" : "idle"} className="bubble" aria-hidden="true">
+            {dragging ? "Let go, I'll grab it." : "Drop files anywhere, I'll grab them."}
+          </p>
+        )}
 
         {screenOn && (
           <div className="panel">

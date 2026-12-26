@@ -3,17 +3,20 @@ import type { CSSProperties } from "react";
 export type Spot = "desk" | "out" | "machine";
 export type Pose = "rest" | "reach" | "carry" | "toss" | "lever" | "pull";
 
+export const VIEW_W = 1340;
+const DX = VIEW_W - 1200;
+
 export const SPOTS: Record<Spot, [number, number]> = {
   desk: [300, 442],
   out: [592, 458],
-  machine: [722, 482],
+  machine: [722 + DX, 482],
 };
 
 export const LOOK = {
   tray: [412, 300],
-  hopper: [880, 240],
-  screen: [915, 110],
-  knob: [792, 314],
+  hopper: [880 + DX, 240],
+  screen: [915 + DX, 110],
+  knob: [792 + DX, 314],
 } as const;
 
 const ARMS: Record<Pose, [number, number]> = {
@@ -25,9 +28,10 @@ const ARMS: Record<Pose, [number, number]> = {
   pull: [10, 16],
 };
 
-export const SCREEN = { x: 654, y: 18, w: 522, h: 196 };
+export const SCREEN = { x: 654 + DX, y: 18, w: 522, h: 196 };
 export const DESK_PANEL = { x: 142, y: 370, w: 306, h: 104 };
 export const SIGN = { x: 82, y: -30, w: 506, h: 194 };
+export const BUBBLE = { x: 368, y: 204, w: 236, h: 62 };
 const HEAD_Y = -194;
 
 type Props = {
@@ -69,6 +73,83 @@ function Stack({ count }: { count: number }) {
   );
 }
 
+const GLASS = { x0: 162, x1: 1224, y0: -30, y1: 426 };
+const FRAME = { x0: GLASS.x0 - 12, x1: GLASS.x1 + 12 };
+const MID = (GLASS.x0 + GLASS.x1) / 2;
+const TOWERS: [number, number, number][] = [
+  [170, 70, 230],
+  [244, 52, 160],
+  [300, 64, 290],
+  [368, 46, 196],
+  [418, 72, 256],
+  [494, 40, 178],
+  [538, 34, 276],
+  [576, 58, 214],
+  [638, 66, 306],
+  [708, 48, 172],
+  [760, 78, 244],
+  [842, 52, 188],
+  [898, 50, 266],
+  [956, 62, 212],
+  [1026, 70, 284],
+  [1104, 54, 196],
+  [1166, 62, 254],
+];
+
+const folds = (from: number, to: number, y: number) => {
+  const xs: number[] = [];
+  for (let x = from; x < to; x += 66) xs.push(x);
+  return xs.map((x, i) => `M${x} -44V${y + (i % 3)}`).join("");
+};
+
+function Window() {
+  return (
+    <g className="window">
+      <rect x={FRAME.x0} y="-42" width={FRAME.x1 - FRAME.x0} height="480" rx="6" />
+      <g clipPath="url(#window-glass)">
+        <rect className="window__sky" x={GLASS.x0} y={GLASS.y0} width={GLASS.x1 - GLASS.x0} height={GLASS.y1 - GLASS.y0} />
+        <g className="window__sun">
+          <circle cx="648" cy="30" r="18" />
+          <path className="s-nf" d="M648 2v-7M648 58v7M620 30h-7M676 30h7M628 10l-5-5M668 50l5 5M628 50l-5 5M668 10l5-5" />
+        </g>
+        {TOWERS.map(([x, w, h], i) => (
+          <g key={x}>
+            <rect className="window__tower" x={x} y={GLASS.y1 - h} width={w} height={h + 4} rx="2" />
+            {Array.from({ length: Math.floor((h - 24) / 26) }, (_, r) => (
+              <g key={r}>
+                {[0, 1].map((c) => (
+                  <rect
+                    key={c}
+                    className={(i * 3 + r * 2 + c) % 5 === 0 ? "window__pane is-lit" : "window__pane"}
+                    x={x + 10 + c * (w / 2 - 6)}
+                    y={GLASS.y1 - h + 14 + r * 26}
+                    width={Math.max(6, w / 2 - 16)}
+                    height="9"
+                    rx="1"
+                  />
+                ))}
+              </g>
+            ))}
+          </g>
+        ))}
+      </g>
+      <path className="s-in s-nf" d={`M${GLASS.x0} ${GLASS.y0}H${GLASS.x1}V${GLASS.y1}H${GLASS.x0}ZM516 ${GLASS.y0}V${GLASS.y1}M870 ${GLASS.y0}V${GLASS.y1}M${GLASS.x0} 196H${GLASS.x1}`} />
+      <rect x={FRAME.x0 - 10} y="434" width={FRAME.x1 - FRAME.x0} height="10" rx="3" />
+      <path className="s-nf window__rod" d={`M${FRAME.x0 - 14} -50H${FRAME.x1 + 14}`} />
+      <circle cx={FRAME.x0 - 14} cy="-50" r="5" />
+      <circle cx={FRAME.x1 + 14} cy="-50" r="5" />
+      <g className="curtain curtain--l">
+        <path d={`M${FRAME.x0} -46H${MID - 8}V436Q${(FRAME.x0 + MID) / 2} 428 ${FRAME.x0} 436Z`} />
+        <path className="s-in s-nf" d={folds(FRAME.x0 + 60, MID - 30, 430)} />
+      </g>
+      <g className="curtain curtain--r">
+        <path d={`M${MID + 8} -46H${FRAME.x1}V436Q${(MID + FRAME.x1) / 2} 428 ${MID + 8} 436Z`} />
+        <path className="s-in s-nf" d={folds(MID + 50, FRAME.x1 - 30, 430)} />
+      </g>
+    </g>
+  );
+}
+
 export function OfficeScene(p: Props) {
   const [x, y] = SPOTS[p.spot];
   const [armL, armR] = ARMS[p.pose];
@@ -94,7 +175,19 @@ export function OfficeScene(p: Props) {
 
   return (
     <>
-      <path className="s-lo s-nf" d="M0 508H1200M78 463H1200M0 508L78 463" />
+      <path className="s-in s-nf" d={`M0 -150H${VIEW_W}M0 -142H${VIEW_W}`} />
+      <path className="s-in s-nf" d={`M0 455H${VIEW_W}M0 463H${VIEW_W}`} />
+      <path className="s-lo s-nf" d={`M0 528H${VIEW_W}M0 590H${VIEW_W}`} />
+
+      <Window />
+
+      <g className="lamp" transform="translate(52 0)">
+        <circle className="lamp__halo" cx="690" cy="78" r="120" />
+        <path className="s-in s-nf" d="M690 -142V26" />
+        <rect x="682" y="24" width="16" height="16" rx="3" />
+        <path className="s-in s-nf" d="M682 44h16M683 48h14" />
+        <path className="lamp__bulb" d="M681 52h18c0 3 1 5 3 8 3 4 8 9 8 17 0 11-8 20-20 20s-20-9-20-20c0-8 5-13 8-17 2-3 3-5 3-8Z" />
+      </g>
 
       <g className="wall-sign">
         <path className="s-in s-nf" d="M335 -70L118 -42M335 -70L552 -42" />
@@ -103,7 +196,7 @@ export function OfficeScene(p: Props) {
         <rect className="s-in" x={SIGN.x} y={SIGN.y} width={SIGN.w} height={SIGN.h} rx="4" />
       </g>
 
-      <g className="machine">
+      <g className="machine" transform={`translate(${DX} 0)`}>
         <g key={p.shakeKey} className={p.shakeKey ? "machine__body is-shaking" : "machine__body"}>
           <rect x="992" y="200" width="16" height="84" rx="4" />
           <path d="M800 300L1040 300L1092 270L852 270Z" />
@@ -127,7 +220,7 @@ export function OfficeScene(p: Props) {
         </g>
         <g className={p.screenOn ? "monitor is-on" : "monitor"}>
           <rect x="640" y="6" width="550" height="220" rx="16" />
-          <rect className="monitor__glass" x={SCREEN.x} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} rx="8" />
+          <rect className="monitor__glass" x={SCREEN.x - DX} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} rx="8" />
         </g>
       </g>
 
@@ -208,7 +301,7 @@ export function OfficeScene(p: Props) {
         <rect x="120" y="340" width="350" height="150" rx="4" />
         <path className="s-in" d="M130 354H460" />
         <rect
-          className="s-lo s-nf"
+          className="s-nf desk__drop"
           x={DESK_PANEL.x}
           y={DESK_PANEL.y}
           width={DESK_PANEL.w}
@@ -243,7 +336,7 @@ export function OfficeScene(p: Props) {
         </g>
       </g>
 
-      <g key={p.flightKey} clipPath="url(#hopper-mouth)">
+      <g key={p.flightKey} transform={`translate(${DX} 0)`} clipPath="url(#hopper-mouth)">
         {Array.from({ length: p.flying }, (_, i) => (
           <g key={i} transform={`translate(${696 + (p.flying - 1 - i) * 6} ${242 - (p.flying - 1 - i) * 5})`}>
             <g className="flight" style={{ "--i": i } as CSSProperties}>
@@ -252,13 +345,21 @@ export function OfficeScene(p: Props) {
           </g>
         ))}
       </g>
-      <g className="machine">
+      <g className="machine" transform={`translate(${DX} 0)`}>
         <path d="M816 256L916 256L898 296L834 296Z" />
         <path d="M916 256L942 241L924 281L898 296Z" />
       </g>
       <defs>
+        <radialGradient id="bulb-glow">
+          <stop className="lamp__stop" offset="0" stopOpacity="0.55" />
+          <stop className="lamp__stop" offset="0.45" stopOpacity="0.18" />
+          <stop className="lamp__stop" offset="1" stopOpacity="0" />
+        </radialGradient>
+        <clipPath id="window-glass">
+          <rect x={GLASS.x0} y={GLASS.y0} width={GLASS.x1 - GLASS.x0} height={GLASS.y1 - GLASS.y0} />
+        </clipPath>
         <clipPath id="hopper-mouth">
-          <path clipRule="evenodd" d="M0 0H1200V520H0ZM816 256L916 256L942 241L942 520L816 520Z" />
+          <path clipRule="evenodd" d="M-200 -100H1400V600H-200ZM816 256L916 256L942 241L942 520L816 520Z" />
         </clipPath>
       </defs>
     </>
