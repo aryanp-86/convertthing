@@ -22,6 +22,7 @@ The shell finds Volta first, and Volta has no pnpm. Prefix commands with `PATH=$
 
 - `pnpm dev` (the local preview runs on port 3490: `pnpm dev --port 3490`)
 - `pnpm test` (Vitest, `src/**/*.test.ts`; conversion tests run the real ImageMagick WASM build in Node)
+- `pnpm test:e2e` (Playwright, `e2e/*.spec.ts`; builds and serves the app on port 3491, first run needs `pnpm exec playwright install chromium`)
 - `pnpm lint`
 - `pnpm exec tsc --noEmit`
 - `pnpm build`
