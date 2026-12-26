@@ -1,4 +1,4 @@
-# CreateThing
+# ConvertThing
 
 A file converter that runs in your browser. You hand a file to Gon at the front desk, pick a format, and get the converted file back. Nothing is uploaded. Every conversion runs on your device.
 

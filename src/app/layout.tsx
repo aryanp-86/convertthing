@@ -16,13 +16,18 @@ const typewriter = Special_Elite({
 });
 
 export const metadata: Metadata = {
-  title: "CreateThing, a file converter",
-  description: "Hand your file to Gon at the front desk and swap it into the format you need.",
+  title: "ConvertThing",
+  description:
+    "Hand your file to Gon at the front desk and swap it into the format you need.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${rethink.variable} ${typewriter.variable}`} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${rethink.variable} ${typewriter.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <script
           dangerouslySetInnerHTML={{
