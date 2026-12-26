@@ -16,7 +16,7 @@ const typewriter = Special_Elite({
 });
 
 export const metadata: Metadata = {
-  title: "renamething, a file converter",
+  title: "CreateThing, a file converter",
   description: "Hand your file to Gon at the front desk and swap it into the format you need.",
 };
 
