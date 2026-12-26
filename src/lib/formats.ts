@@ -25,7 +25,7 @@ export const KIND_NOUN: Record<FileKind, [string, string]> = {
 
 const TARGETS: Record<FileKind, string[]> = {
   image: ["png", "jpg", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"],
-  video: ["mp4", "webm", "mov", "mkv", "avi", "gif", "mp3"],
+  video: ["mp4", "webm", "mov", "mkv", "gif", "mp3"],
   audio: ["mp3", "wav", "ogg", "flac", "aac", "m4a"],
   document: ["pdf", "docx", "odt", "rtf", "txt", "html", "md"],
   spreadsheet: ["xlsx", "csv", "ods", "pdf"],

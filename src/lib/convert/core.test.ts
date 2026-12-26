@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ImageMagick, initializeImageMagick, type IMagickColor, MagickColors, MagickFormat, MagickImage, MagickImageCollection, MagickReadSettings, Orientation } from "@imagemagick/magick-wasm";
-import { applyLimits, convertImage } from "./core";
+import { applyLimits, convertImage, framesToGif } from "./core";
 import { ConvertError, type ImageFormat, type TargetFormat } from "./protocol";
 import { sniffImage } from "./sniff";
 
@@ -125,5 +125,34 @@ describe("convertImage rules", () => {
       expect(error).toBeInstanceOf(ConvertError);
       expect((error as ConvertError).code).toBe("too_large");
     }
+  });
+});
+
+describe("framesToGif", () => {
+  it("builds a looping gif from RGBA frames", () => {
+    const w = 8;
+    const h = 6;
+    const solid = (r: number, g: number, b: number) => {
+      const px = new Uint8Array(w * h * 4);
+      for (let i = 0; i < px.length; i += 4) px.set([r, g, b, 255], i);
+      return px;
+    };
+    const { bytes, mime } = framesToGif([solid(255, 0, 0), solid(0, 255, 0), solid(0, 0, 255)], w, h, 8);
+    expect(mime).toBe("image/gif");
+    expect(sniffImage(bytes)).toBe("gif");
+    const info = ImageMagick.readCollection(bytes, new MagickReadSettings({ format: MagickFormat.Gif }), (c) => ({
+      count: c.length,
+      delays: c.map((i) => i.animationDelay),
+      loops: c[0].animationIterations,
+      size: [c[0].width, c[0].height],
+    }));
+    expect(info.count).toBe(3);
+    expect(info.delays).toEqual([8, 8, 8]);
+    expect(info.loops).toBe(0);
+    expect(info.size).toEqual([w, h]);
+  });
+
+  it("refuses frame sets over the memory budget", () => {
+    expect(() => framesToGif(new Array(200).fill(new Uint8Array(1)), 1000, 800, 8)).toThrow(ConvertError);
   });
 });

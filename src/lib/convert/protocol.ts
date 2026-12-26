@@ -17,7 +17,8 @@ export type ConvertErrorCode = "unreadable" | "too_large" | "unsupported" | "fai
 
 export type WorkerRequest =
   | { type: "init" }
-  | { type: "convert"; id: number; bytes: ArrayBuffer; from: ImageFormat; to: TargetFormat };
+  | { type: "convert"; id: number; bytes: ArrayBuffer; from: ImageFormat; to: TargetFormat }
+  | GifFramesRequest;
 
 export type WorkerResponse =
   | { type: "ready" }
@@ -36,3 +37,30 @@ export class ConvertError extends Error {
     this.code = code;
   }
 }
+
+export type GifFramesRequest = {
+  type: "gif-frames";
+  id: number;
+  width: number;
+  height: number;
+  delayCs: number;
+  frames: ArrayBuffer[];
+};
+
+export type MediaPlanPayload = import("./media-plan").Plan;
+
+export type MediaWorkerRequest = { type: "convert"; id: number; file: File; plan: MediaPlanPayload; width?: number; height?: number; durationS: number };
+
+export type MediaWorkerResponse =
+  | { type: "progress"; id: number; value: number }
+  | { type: "done"; id: number; bytes: ArrayBuffer; mime: string; remuxed: boolean }
+  | {
+      type: "frames";
+      id: number;
+      width: number;
+      height: number;
+      delayCs: number;
+      frames: ArrayBuffer[];
+      trimmed: boolean;
+    }
+  | { type: "error"; id: number; code: ConvertErrorCode; message: string; fatal?: boolean };

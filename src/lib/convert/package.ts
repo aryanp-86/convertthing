@@ -3,7 +3,7 @@ import type { TargetFormat } from "./protocol";
 
 export type Output = { name: string; blob: Blob; format: string };
 
-const STORE = new Set(["png", "jpg", "jpeg", "webp", "avif", "gif", "ico", "pdf"]);
+const STORE = new Set(["png", "jpg", "jpeg", "webp", "avif", "gif", "ico", "pdf", "mp4", "mov", "mkv", "webm", "ogg", "mp3", "aac", "m4a", "flac"]);
 
 export function outputName(original: string, to: TargetFormat | string): string {
   const dot = original.lastIndexOf(".");

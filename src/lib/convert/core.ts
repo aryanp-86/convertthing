@@ -4,6 +4,8 @@ import {
   MagickColors,
   MagickFormat,
   MagickGeometry,
+  MagickImage,
+  MagickImageCollection,
   MagickReadSettings,
   ResourceLimits,
   type IMagickImage,
@@ -108,3 +110,30 @@ export function convertImage(
   }
 }
 
+
+export function framesToGif(
+  frames: Uint8Array[],
+  width: number,
+  height: number,
+  delayCs: number,
+): { bytes: Uint8Array; mime: string } {
+  if (frames.length * width * height * 4 > 150 * 1024 * 1024) throw new ConvertError("too_large", "Image is too large to convert");
+  try {
+    const collection = MagickImageCollection.create();
+    try {
+      for (const pixels of frames) {
+        const image = MagickImage.create(pixels, new MagickReadSettings({ format: MagickFormat.Rgba, width, height }));
+        image.animationDelay = delayCs;
+        image.animationIterations = 0;
+        collection.push(image);
+      }
+      collection.optimizePlus();
+      return collection.write(MagickFormat.Gif, (data) => ({ bytes: data.slice(), mime: "image/gif" }));
+    } finally {
+      collection.dispose();
+    }
+  } catch (error) {
+    if (isFatal(error)) throw error;
+    throw toConvertError(error);
+  }
+}

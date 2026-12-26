@@ -20,8 +20,8 @@ describe("dedupe", () => {
 
 describe("zipLevel", () => {
   it("stores compressed formats and deflates the rest", () => {
-    for (const f of ["png", "jpg", "webp", "avif", "gif", "ico", "pdf"]) expect(zipLevel(f)).toBe(0);
-    for (const f of ["bmp", "tiff"]) expect(zipLevel(f)).toBe(6);
+    for (const f of ["png", "jpg", "webp", "avif", "gif", "ico", "pdf", "mp4", "mov", "mkv", "webm", "ogg", "mp3", "aac", "m4a", "flac"]) expect(zipLevel(f)).toBe(0);
+    for (const f of ["bmp", "tiff", "wav"]) expect(zipLevel(f)).toBe(6);
   });
 });
 

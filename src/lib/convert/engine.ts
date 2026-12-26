@@ -3,11 +3,14 @@ import { ConvertError, type ImageFormat, type TargetFormat, type WorkerRequest, 
 export const MAX_BYTES = 100 * 1024 * 1024;
 const JOB_TIMEOUT_MS = 120_000;
 
+type GifJob = { width: number; height: number; delayCs: number; frames: ArrayBuffer[] };
+
 type Job = {
   id: number;
-  file: Blob;
-  from: ImageFormat;
-  to: TargetFormat;
+  file?: Blob;
+  from?: ImageFormat;
+  to?: TargetFormat;
+  gif?: GifJob;
   signal?: AbortSignal;
   resolve: (blob: Blob) => void;
   reject: (error: ConvertError) => void;
@@ -70,9 +73,14 @@ async function pump() {
   const timer = window.setTimeout(() => crash("Conversion took too long"), JOB_TIMEOUT_MS);
   current = { job, timer };
   try {
-    const bytes = await job.file.arrayBuffer();
+    if (job.gif) {
+      const request: WorkerRequest = { type: "gif-frames", id: job.id, ...job.gif };
+      spawn().postMessage(request, job.gif.frames);
+      return;
+    }
+    const bytes = await job.file!.arrayBuffer();
     if (current?.job !== job) return;
-    const request: WorkerRequest = { type: "convert", id: job.id, bytes, from: job.from, to: job.to };
+    const request: WorkerRequest = { type: "convert", id: job.id, bytes, from: job.from!, to: job.to! };
     spawn().postMessage(request, [bytes]);
   } catch {
     crash("Couldn't read the file");
@@ -96,4 +104,11 @@ export function convert(file: Blob, from: ImageFormat, to: TargetFormat, signal?
 if (process.env.NODE_ENV !== "production" && typeof window !== "undefined") {
   (window as unknown as { __crashConverter?: () => void }).__crashConverter = () =>
     crash("Conversion engine stopped unexpectedly");
+}
+
+export function encodeGif(gif: GifJob): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
+    queue.push({ id: nextId++, gif, resolve, reject });
+    pump();
+  });
 }

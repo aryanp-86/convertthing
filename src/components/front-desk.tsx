@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { convert, preload } from "@/lib/convert/engine";
+import { LEGACY_MEDIA_EXTENSIONS, producibleTargets, sharedProducible, type MediaFormat, type MediaSourceInfo, type MediaTarget } from "@/lib/convert/media-plan";
+import { convertMedia } from "@/lib/convert/media-engine";
+import { probeMedia } from "@/lib/convert/media-probe";
 import { buildDownload, outputName, saveBlob, type Output } from "@/lib/convert/package";
 import type { ConvertError, ImageFormat, TargetFormat } from "@/lib/convert/protocol";
 import { sniffImage } from "@/lib/convert/sniff";
@@ -15,11 +18,14 @@ type Item = {
   file: File;
   ext: string;
   kind: FileKind;
-  source: ImageFormat | null;
+  source: ImageFormat | MediaFormat | null;
+  media?: MediaSourceInfo;
   targets: string[];
   target: string;
   status: Status;
   error?: string;
+  progress?: number;
+  note?: string;
   output?: { blob: Blob; name: string };
 };
 type Download = { blob: Blob; filename: string; count: number };
@@ -35,6 +41,7 @@ const noun = (kind: FileKind, n: number) => `${n} ${KIND_NOUN[kind][n === 1 ? 0 
 
 const SNIFF_BYTES = 4096;
 const BAD_IMAGE = "Not a readable image";
+const BAD_MEDIA = "Not a readable media file";
 
 async function buildItem(file: File, id: string): Promise<Item> {
   const head = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer());
@@ -48,20 +55,32 @@ async function buildItem(file: File, id: string): Promise<Item> {
   if (kind === "image" || file.type.startsWith("image/")) {
     return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_IMAGE };
   }
+  if (LEGACY_MEDIA_EXTENSIONS.has(ext)) return { ...base, kind, targets: [], target: "" };
+  const probed = await probeMedia(file);
+  if (probed) {
+    const targets = producibleTargets(probed, targetsFor(probed.kind, probed.source));
+    return { ...base, ext: probed.source, kind: probed.kind, source: probed.source, media: probed, targets, target: targets[0] ?? "" };
+  }
+  if (kind === "video" || kind === "audio" || file.type.startsWith("video/") || file.type.startsWith("audio/")) {
+    return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_MEDIA };
+  }
   return { ...base, kind, targets: [], target: "" };
 }
 
-const isBad = (i: Item) => i.status === "failed" && i.error === BAD_IMAGE && i.source === null;
-const canRun = (i: Item) => i.kind === "image" && i.source !== null && i.targets.length > 0;
-const clearRun = (i: Item): Item => (isBad(i) ? i : { ...i, status: "idle", error: undefined, output: undefined });
+const isBad = (i: Item) => i.status === "failed" && (i.error === BAD_IMAGE || i.error === BAD_MEDIA) && i.source === null;
+const SUPPORTED: FileKind[] = ["image", "video", "audio"];
+const canRun = (i: Item) => SUPPORTED.includes(i.kind) && i.source !== null && i.targets.length > 0;
+const clearRun = (i: Item): Item =>
+  isBad(i) ? i : { ...i, status: "idle", error: undefined, output: undefined, progress: undefined, note: undefined };
 
 function sharedKindOf(list: Item[]): FileKind | null {
   return list.length > 0 && list.every((i) => i.kind === list[0].kind) ? list[0].kind : null;
 }
 
 function sharedTargetsOf(list: Item[], kind: FileKind | null): string[] {
-  if (kind !== "image") return [];
-  return kindTargets(kind).filter((t) => !list.every((i) => ownFormat(i.ext) === t));
+  if (!kind || !SUPPORTED.includes(kind)) return [];
+  const infos = list.filter((i) => canRun(i) && i.media).map((i) => i.media!);
+  return sharedProducible(infos, kindTargets(kind)).filter((t) => !list.every((i) => ownFormat(i.ext) === t));
 }
 
 const box = (prefix: string, r: { x: number; y: number; w: number; h: number }) => ({
@@ -226,6 +245,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
         return { ...i, status: "queued", error: undefined, output: undefined };
       }),
     );
+    if (todo.some((j) => j.to === "gif")) preload();
     setStatus(sharedKind ? `Converting ${noun(sharedKind, todo.length)} to ${sharedTarget}.` : `Converting ${plural(todo.length)}.`);
     let ready: Download | null = null;
     try {
@@ -238,13 +258,27 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
 
       const results = new Map<string, { blob: Blob; name: string } | string>();
       let n = 0;
+      let trimmed = 0;
       for (const { item, to } of todo) {
         setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "working" } : i)));
         try {
-          const blob = await convert(item.file, item.source!, to);
+          let blob: Blob;
+          let note: string | undefined;
+          if (item.kind === "image") {
+            blob = await convert(item.file, item.source as ImageFormat, to as TargetFormat);
+          } else {
+            const result = await convertMedia(item.file, item.media!, to as MediaTarget, (progress) =>
+              setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, progress } : i))),
+            );
+            blob = result.blob;
+            if (result.trimmed) {
+              note = "first 15s";
+              trimmed += 1;
+            }
+          }
           const output = { blob, name: outputName(item.file.name, to) };
           results.set(item.id, output);
-          setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "done", output } : i)));
+          setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "done", output, note, progress: undefined } : i)));
         } catch (error) {
           const message = (error as ConvertError).message || "Conversion failed";
           results.set(item.id, message);
@@ -287,7 +321,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       ].filter(Boolean);
       setStatus(
         ready
-          ? `Done. ${parts.join(", ")}. Your download is ready.`
+          ? `Done. ${parts.join(", ")}.${trimmed ? ` ${trimmed} GIF${trimmed === 1 ? "" : "s"} trimmed to 15 seconds.` : ""} Your download is ready.`
           : `Nothing to download. ${[parts.join(", "), reason.replace(/\.$/, "")].filter(Boolean).join(". ")}.`,
       );
     } catch {
@@ -403,7 +437,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const sharedTargets = sharedTargetsOf(items, sharedKind);
   const sharedTarget = sharedTargets.includes(chosen) ? chosen : (sharedTargets[0] ?? "");
   const allDone = sharedKind !== null && items.every((i) => ownFormat(i.ext) === sharedTarget);
-  const canConvert = sharedKind ? sharedTargets.length > 0 && !allDone : items.some(canRun);
+  const canConvert = sharedKind ? sharedTargets.length > 0 && !allDone && items.some(canRun) : items.some(canRun);
   const lock = busy || converting;
   const convertLabel = converting
     ? "Converting"
@@ -516,7 +550,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           <div className="panel">
             <ol className="panel__list" aria-label="Files on the converter">
               {items.map((item) => {
-                const done = sharedKind === "image" && ownFormat(item.ext) === sharedTarget;
+                const done = sharedTarget !== "" && sharedKind !== null && ownFormat(item.ext) === sharedTarget;
                 return (
                   <li key={item.id} className={sharedKind ? "row row--shared" : "row"}>
                     <span className="ext-tag" data-kind={item.kind} aria-hidden="true">
@@ -525,13 +559,14 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                     <p className={done ? "row__name row__name--done" : "row__name"} title={item.file.name}>
                       <span className="row__text">{item.file.name}</span>
                       {done && <span className="row__note">already {sharedTarget}</span>}
+                      {item.status === "done" && item.note && <span className="row__note">{item.note}</span>}
                     </p>
                     <span className={item.status === "failed" ? "row__size row__size--failed" : "row__size"} title={item.error}>
                       {item.status === "queued" && "Waiting"}
                       {item.status === "working" && (
                         <>
                           <span className="row__spin" aria-hidden="true" />
-                          Converting
+                          Converting{item.progress !== undefined && ` ${Math.round(item.progress * 100)}%`}
                         </>
                       )}
                       {item.status === "done" && item.output && (
@@ -543,7 +578,8 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                         </>
                       )}
                       {item.status === "failed" && (isBad(item) ? item.error : "Couldn't convert")}
-                      {(item.status === "idle" || item.status === "skipped") && formatBytes(item.file.size)}
+                      {(item.status === "idle" || item.status === "skipped") &&
+                        (sharedKind && !canRun(item) && !isBad(item) ? "Coming soon" : formatBytes(item.file.size))}
                     </span>
                     {!sharedKind &&
                       (item.targets.length > 0 ? (
@@ -563,6 +599,9 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                         <p className="row__none">Coming soon</p>
                       ))}
                     {removeButton(item)}
+                    {item.status === "failed" && item.error && item.error !== (isBad(item) ? item.error : "Couldn't convert") && (
+                      <p className="row__error">{item.error}</p>
+                    )}
                   </li>
                 );
               })}
@@ -577,7 +616,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
               </p>
               <div className="panel__act">
                 {sharedKind &&
-                  (sharedTargets.length > 0 ? (
+                  (sharedTargets.length > 0 && items.some(canRun) ? (
                     <FormatSelect
                       label="Convert all files to"
                       value={sharedTarget}

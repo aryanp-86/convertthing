@@ -1,5 +1,5 @@
 import { initializeImageMagick } from "@imagemagick/magick-wasm";
-import { applyLimits, convertImage } from "./core";
+import { applyLimits, convertImage, framesToGif } from "./core";
 import { retryable } from "./once";
 import { ConvertError, ENGINE_CRASH_MESSAGE, ENGINE_LOAD_MESSAGE, type WorkerRequest, type WorkerResponse } from "./protocol";
 
@@ -35,7 +35,10 @@ scope.onmessage = async (event) => {
     return;
   }
   try {
-    const { bytes, mime } = convertImage(new Uint8Array(message.bytes), message.from, message.to);
+    const { bytes, mime } =
+      message.type === "gif-frames"
+        ? framesToGif(message.frames.map((f) => new Uint8Array(f)), message.width, message.height, message.delayCs)
+        : convertImage(new Uint8Array(message.bytes), message.from, message.to);
     const buffer = bytes.buffer as ArrayBuffer;
     scope.postMessage({ type: "done", id, bytes: buffer, mime }, [buffer]);
   } catch (error) {
