@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Rethink_Sans, Special_Elite } from "next/font/google";
+import { Caveat, Rethink_Sans, Special_Elite } from "next/font/google";
 import "./globals.css";
 
 const rethink = Rethink_Sans({
@@ -15,6 +15,13 @@ const typewriter = Special_Elite({
   display: "swap",
 });
 
+const pen = Caveat({
+  weight: "600",
+  subsets: ["latin"],
+  variable: "--font-caveat",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
   title: "renamething, a file converter",
   description: "Hand your file to Gon at the front desk and swap it into the format you need.",
@@ -22,7 +29,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${rethink.variable} ${typewriter.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${rethink.variable} ${typewriter.variable} ${pen.variable}`} suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{

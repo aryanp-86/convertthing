@@ -15,7 +15,7 @@ export const SPOTS: Record<Spot, [number, number]> = {
 export const LOOK = {
   tray: [412, 300],
   hopper: [880 + DX, 240],
-  screen: [915 + DX, 110],
+  screen: [915 + DX, 57],
   knob: [792 + DX, 314],
 } as const;
 
@@ -28,7 +28,7 @@ const ARMS: Record<Pose, [number, number]> = {
   pull: [10, 16],
 };
 
-export const SCREEN = { x: 654 + DX, y: 18, w: 522, h: 196 };
+export const SCREEN = { x: 654 + DX, y: -100, w: 522, h: 314 };
 export const DESK_PANEL = { x: 142, y: 370, w: 306, h: 104 };
 export const SIGN = { x: 82, y: -30, w: 506, h: 194 };
 export const BUBBLE = { x: 368, y: 204, w: 236, h: 62 };
@@ -219,7 +219,7 @@ export function OfficeScene(p: Props) {
           <circle r="10" />
         </g>
         <g className={p.screenOn ? "monitor is-on" : "monitor"}>
-          <rect x="640" y="6" width="550" height="220" rx="16" />
+          <rect x="640" y="-112" width="550" height="338" rx="16" />
           <rect className="monitor__glass" x={SCREEN.x - DX} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} rx="8" />
         </g>
       </g>
