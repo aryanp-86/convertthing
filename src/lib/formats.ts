@@ -10,17 +10,17 @@ export type FileKind =
   | "ebook"
   | "other";
 
-export const KIND_LABEL: Record<FileKind, string> = {
-  image: "Image",
-  video: "Video",
-  audio: "Audio",
-  document: "Document",
-  spreadsheet: "Spreadsheet",
-  presentation: "Slides",
-  data: "Data",
-  archive: "Archive",
-  ebook: "Ebook",
-  other: "File",
+export const KIND_NOUN: Record<FileKind, [string, string]> = {
+  image: ["image", "images"],
+  video: ["video", "videos"],
+  audio: ["audio file", "audio files"],
+  document: ["document", "documents"],
+  spreadsheet: ["spreadsheet", "spreadsheets"],
+  presentation: ["slide deck", "slide decks"],
+  data: ["data file", "data files"],
+  archive: ["archive", "archives"],
+  ebook: ["ebook", "ebooks"],
+  other: ["file", "files"],
 };
 
 const TARGETS: Record<FileKind, string[]> = {
@@ -68,8 +68,12 @@ export function detect(file: File): { ext: string; kind: FileKind } {
   return { ext, kind };
 }
 
+export const ownFormat = (ext: string): string => SAME[ext] ?? ext;
+
+export const kindTargets = (kind: FileKind): string[] => TARGETS[kind];
+
 export function targetsFor(kind: FileKind, ext: string): string[] {
-  const own = SAME[ext] ?? ext;
+  const own = ownFormat(ext);
   return TARGETS[kind].filter((target) => target !== own);
 }
 

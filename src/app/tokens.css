@@ -27,6 +27,17 @@
   --color-line-2: oklch(58% 0.03 50);
   --color-line-3: oklch(79% 0.03 65);
   --color-lift: var(--color-ink-2);
+  --color-zebra: color-mix(in oklab, var(--color-line) 5%, var(--color-surface));
+  --kind-image: oklch(62% 0.1 145);
+  --kind-video: oklch(62% 0.1 240);
+  --kind-audio: oklch(62% 0.1 320);
+  --kind-document: oklch(64% 0.09 80);
+  --kind-spreadsheet: oklch(62% 0.09 185);
+  --kind-presentation: oklch(62% 0.11 35);
+  --kind-data: oklch(62% 0.1 285);
+  --kind-archive: oklch(60% 0.03 60);
+  --kind-ebook: oklch(62% 0.1 5);
+  --kind-other: oklch(60% 0.01 80);
   --color-surface: oklch(96.5% 0.015 75);
   --color-sky: oklch(87% 0.05 235);
   --color-tower: oklch(95.5% 0.014 75);
@@ -89,7 +100,7 @@
   --color-paper: oklch(22% 0.014 85); --color-paper-2: oklch(25.5% 0.016 85); --color-paper-3: oklch(29% 0.018 85);
   --color-ink: oklch(94% 0.02 80); --color-ink-2: oklch(85% 0.022 80); --color-muted: oklch(73% 0.025 80);
   --color-rule: oklch(34% 0.016 85);
-  --color-line: oklch(90% 0.025 80); --color-line-2: oklch(64% 0.03 80); --color-line-3: oklch(38% 0.02 85); --color-lift: var(--color-line-2);
+  --color-line: oklch(90% 0.025 80); --color-line-2: oklch(64% 0.03 80); --color-line-3: oklch(38% 0.02 85); --color-lift: var(--color-line-2); --color-zebra: color-mix(in oklab, var(--color-line) 8%, var(--color-surface));
   --color-surface: oklch(26% 0.016 85); --color-sky: oklch(19% 0.04 255); --color-tower: oklch(24% 0.016 85); --color-pane: oklch(29% 0.016 85); --color-curtain: oklch(42% 0.055 145);
   --color-stamp: oklch(80% 0.14 68); --color-accent: oklch(80% 0.14 68); --color-accent-soft: oklch(50% 0.09 60); --color-accent-ink: oklch(22% 0.03 40);
   --color-focus: oklch(74% 0.15 58);
@@ -101,7 +112,7 @@
     --color-paper: oklch(22% 0.014 85); --color-paper-2: oklch(25.5% 0.016 85); --color-paper-3: oklch(29% 0.018 85);
     --color-ink: oklch(94% 0.02 80); --color-ink-2: oklch(85% 0.022 80); --color-muted: oklch(73% 0.025 80);
     --color-rule: oklch(34% 0.016 85);
-    --color-line: oklch(90% 0.025 80); --color-line-2: oklch(64% 0.03 80); --color-line-3: oklch(38% 0.02 85); --color-lift: var(--color-line-2);
+    --color-line: oklch(90% 0.025 80); --color-line-2: oklch(64% 0.03 80); --color-line-3: oklch(38% 0.02 85); --color-lift: var(--color-line-2); --color-zebra: color-mix(in oklab, var(--color-line) 8%, var(--color-surface));
     --color-surface: oklch(26% 0.016 85); --color-sky: oklch(19% 0.04 255); --color-tower: oklch(24% 0.016 85); --color-pane: oklch(29% 0.016 85); --color-curtain: oklch(42% 0.055 145);
     --color-stamp: oklch(80% 0.14 68); --color-accent: oklch(80% 0.14 68); --color-accent-soft: oklch(50% 0.09 60); --color-accent-ink: oklch(22% 0.03 40);
     --color-focus: oklch(74% 0.15 58);

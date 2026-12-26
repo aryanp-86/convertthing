@@ -203,8 +203,8 @@ export function OfficeScene(p: Props) {
           <path d="M1040 300L1092 270L1092 460L1040 490Z" />
           <path className="s-in" d="M1058 318L1076 308M1058 330L1076 320M1058 342L1076 332" />
           <rect x="800" y="300" width="240" height="190" rx="6" />
-          <rect className="s-in" x="840" y="326" width="160" height="40" rx="8" />
-          <text className="s-text" x="920" y="352" textAnchor="middle">
+          <rect className="s-accent" x="840" y="326" width="160" height="40" rx="8" />
+          <text className="s-text s-text--accent" x="920" y="352" textAnchor="middle">
             Converter
           </text>
           <circle className={p.screenOn ? "s-ink" : undefined} cx="1012" cy="318" r="6" />
@@ -312,11 +312,11 @@ export function OfficeScene(p: Props) {
         <path d="M174 330A16 16 0 0 1 206 330Z" />
         <circle className="s-ink" cx="190" cy="311" r="3" />
         <g className="plate">
-          <path d="M226 304L346 304L354 299L234 299Z" />
-          <path d="M346 304L354 299L358 329L350 335Z" />
-          <path d="M226 304H346L350 335H222Z" />
+          <path className="s-accent" d="M226 304L346 304L354 299L234 299Z" />
+          <path className="s-accent" d="M346 304L354 299L358 329L350 335Z" />
+          <path className="s-accent" d="M226 304H346L350 335H222Z" />
           <path className="s-in" d="M229 309H345" />
-          <text className="s-text plate__text" x="286" y="326" textAnchor="middle">
+          <text className="s-text s-text--accent plate__text" x="286" y="326" textAnchor="middle">
             File collector
           </text>
         </g>
