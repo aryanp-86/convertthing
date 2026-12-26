@@ -1,11 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { convert, preload } from "@/lib/convert/engine";
+import { buildDownload, outputName, saveBlob, type Output } from "@/lib/convert/package";
+import type { ConvertError, ImageFormat, TargetFormat } from "@/lib/convert/protocol";
+import { sniffImage } from "@/lib/convert/sniff";
 import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetsFor, type FileKind } from "@/lib/formats";
 import { FormatSelect } from "./format-select";
 import { BUBBLE, DESK_PANEL, LOOK, OfficeScene, SCREEN, SIGN, VIEW_W, type Pose, type Spot } from "./office-scene";
 
-type Item = { id: string; file: File; ext: string; kind: FileKind; targets: string[]; target: string };
+type Status = "idle" | "queued" | "working" | "done" | "skipped" | "failed";
+type Item = {
+  id: string;
+  file: File;
+  ext: string;
+  kind: FileKind;
+  source: ImageFormat | null;
+  targets: string[];
+  target: string;
+  status: Status;
+  error?: string;
+  output?: { blob: Blob; name: string };
+};
+type Download = { blob: Blob; filename: string; count: number };
 type Gaze = readonly [number, number] | null;
 
 const VIEW_Y = -170;
@@ -16,12 +33,34 @@ const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes("Files
 const plural = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 const noun = (kind: FileKind, n: number) => `${n} ${KIND_NOUN[kind][n === 1 ? 0 : 1]}`;
 
+const SNIFF_BYTES = 4096;
+const BAD_IMAGE = "Not a readable image";
+
+async function buildItem(file: File, id: string): Promise<Item> {
+  const head = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer());
+  const sniffed = sniffImage(head);
+  const { ext, kind } = detect(file);
+  const base = { id, file, ext, source: null, status: "idle" as Status };
+  if (sniffed) {
+    const targets = targetsFor("image", sniffed);
+    return { ...base, ext: sniffed, kind: "image", source: sniffed, targets, target: targets[0] ?? "" };
+  }
+  if (kind === "image" || file.type.startsWith("image/")) {
+    return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_IMAGE };
+  }
+  return { ...base, kind, targets: [], target: "" };
+}
+
+const isBad = (i: Item) => i.status === "failed" && i.error === BAD_IMAGE && i.source === null;
+const canRun = (i: Item) => i.kind === "image" && i.source !== null && i.targets.length > 0;
+const clearRun = (i: Item): Item => (isBad(i) ? i : { ...i, status: "idle", error: undefined, output: undefined });
+
 function sharedKindOf(list: Item[]): FileKind | null {
   return list.length > 0 && list.every((i) => i.kind === list[0].kind) ? list[0].kind : null;
 }
 
 function sharedTargetsOf(list: Item[], kind: FileKind | null): string[] {
-  if (!kind) return [];
+  if (kind !== "image") return [];
   return kindTargets(kind).filter((t) => !list.every((i) => ownFormat(i.ext) === t));
 }
 
@@ -45,7 +84,9 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const frame = useRef(0);
   const reduced = useRef(false);
   const spotRef = useRef<Spot>("desk");
-  const pending = useRef<Item[]>([]);
+  const pending = useRef<Promise<Item>[]>([]);
+  const convertingRef = useRef(false);
+  const warmed = useRef(false);
   const itemsRef = useRef<Item[]>([]);
   const focusId = useRef<string | null>(null);
 
@@ -67,6 +108,9 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const [items, setItems] = useState<Item[]>([]);
   const [status, setStatus] = useState("");
   const [chosen, setChosen] = useState("");
+  const [converting, setConverting] = useState(false);
+  const [progress, setProgress] = useState({ n: 0, total: 0 });
+  const [download, setDownload] = useState<Download | null>(null);
 
   const ms = (n: number) => (reduced.current ? 0 : n);
 
@@ -92,12 +136,13 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const deliver = useCallback(
     async (list: FileList | null | undefined) => {
       if (!list?.length) return;
-      const added = Array.from(list, (file): Item => {
-        const { ext, kind } = detect(file);
-        const targets = targetsFor(kind, ext);
-        return { id: `f${seq.current++}`, file, ext, kind, targets, target: targets[0] ?? "" };
-      });
+      if (convertingRef.current) {
+        setStatus("Gon is busy converting. Add files when he is done.");
+        return;
+      }
+      const added = Array.from(list, (file) => buildItem(file, `f${seq.current++}`));
       pending.current.push(...added);
+      setDownload(null);
       setStatus(`${plural(added.length)} handed to Gon at the front desk.`);
       const token = ++run.current;
       const sheets = Math.min(pending.current.length, MAX_SHEETS);
@@ -134,19 +179,25 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setFlying(sheets);
       setFlightKey((k) => k + 1);
       if (!(await pause(620))) return;
-      const arrived = pending.current;
+      const arrived = await Promise.all(pending.current);
+      if (!alive()) return;
       pending.current = [];
       setFlying(0);
-      setItems((prev) => [...prev, ...arrived]);
+      setItems((prev) => [...prev.map(clearRun), ...arrived]);
       setPose("rest");
       setLook(LOOK.screen);
       setBusy(false);
       const all = [...itemsRef.current, ...arrived];
       const kind = sharedKindOf(all);
+      const unreadable = arrived.filter(isBad).length;
+      const note = unreadable ? ` ${unreadable === 1 ? "1 file" : `${unreadable} files`} couldn't be read as an image.` : "";
+      const ask = all.some((i) => i.targets.length > 0)
+        ? kind
+          ? " Pick a format."
+          : " Pick a format for each."
+        : "";
       setStatus(
-        kind
-          ? `Gon put ${noun(kind, arrived.length)} on the converter. Pick a format.`
-          : `Gon put ${plural(arrived.length)} on the converter. Pick a format for each.`,
+        `Gon put ${kind && !unreadable ? noun(kind, arrived.length) : plural(arrived.length)} on the converter.${note}${ask}`,
       );
       if (!(await pause(1400))) return;
       setLook(null);
@@ -155,32 +206,111 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   );
 
   const pull = async () => {
+    if (download) {
+      saveBlob(download.blob, download.filename);
+      return;
+    }
+    const jobs = items.filter(canRun).map((item) => ({ item, to: (sharedKind ? sharedTarget : item.target) as TargetFormat }));
+    const todo = jobs.filter((j) => ownFormat(j.item.ext) !== j.to);
+    if (!todo.length) return;
     const token = ++run.current;
-    const alive = () => run.current === token;
+    convertingRef.current = true;
+    setConverting(true);
     setBusy(true);
-    setLook(LOOK.knob);
-    setPose("lever");
-    await wait(ms(280));
-    if (!alive()) return;
-    setPose("pull");
-    setLeverDown(true);
-    await wait(ms(460));
-    if (!alive()) return;
-    setShakeKey((k) => k + 1);
-    await wait(ms(440));
-    if (!alive()) return;
-    setLeverDown(false);
-    setPose("rest");
-    setLook(LOOK.screen);
-    await wait(ms(320));
-    if (!alive()) return;
-    setBusy(false);
-    setLook(null);
+    setProgress({ n: 0, total: todo.length });
+    setItems((prev) =>
+      prev.map((i) => {
+        const job = jobs.find((j) => j.item.id === i.id);
+        if (!job) return i;
+        if (ownFormat(i.ext) === job.to) return { ...i, status: "skipped", output: { blob: i.file, name: i.file.name } };
+        return { ...i, status: "queued", error: undefined, output: undefined };
+      }),
+    );
+    setStatus(sharedKind ? `Converting ${noun(sharedKind, todo.length)} to ${sharedTarget}.` : `Converting ${plural(todo.length)}.`);
+    let ready: Download | null = null;
+    try {
+      setLook(LOOK.knob);
+      setPose("lever");
+      await wait(ms(280));
+      setPose("pull");
+      setLeverDown(true);
+      await wait(ms(460));
+
+      const results = new Map<string, { blob: Blob; name: string } | string>();
+      let n = 0;
+      for (const { item, to } of todo) {
+        setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "working" } : i)));
+        try {
+          const blob = await convert(item.file, item.source!, to);
+          const output = { blob, name: outputName(item.file.name, to) };
+          results.set(item.id, output);
+          setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "done", output } : i)));
+        } catch (error) {
+          const message = (error as ConvertError).message || "Conversion failed";
+          results.set(item.id, message);
+          setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "failed", error: message } : i)));
+        }
+        n += 1;
+        setProgress({ n, total: todo.length });
+        setShakeKey((k) => k + 1);
+      }
+
+      const outputs: Output[] = [];
+      let converted = 0;
+      let failed = 0;
+      let reason = "";
+      for (const { item, to } of jobs) {
+        const r = results.get(item.id);
+        if (typeof r === "string") {
+          failed += 1;
+          reason ||= r;
+        } else if (r) {
+          converted += 1;
+          outputs.push({ ...r, format: to });
+        } else {
+          outputs.push({ name: item.file.name, blob: item.file, format: ownFormat(item.ext) });
+        }
+      }
+      const skipped = jobs.length - todo.length;
+      if (outputs.length) {
+        try {
+          const built = await buildDownload(outputs);
+          ready = { ...built, count: outputs.length };
+        } catch {
+          reason ||= "Couldn't build the download";
+        }
+      }
+      const parts = [
+        converted && `${converted} converted`,
+        skipped && `${skipped} skipped`,
+        failed && `${failed} failed`,
+      ].filter(Boolean);
+      setStatus(
+        ready
+          ? `Done. ${parts.join(", ")}. Your download is ready.`
+          : `Nothing to download. ${[parts.join(", "), reason.replace(/\.$/, "")].filter(Boolean).join(". ")}.`,
+      );
+    } catch {
+      setStatus("Something went wrong while converting. Try again.");
+    } finally {
+      setLeverDown(false);
+      setPose("rest");
+      setLook(LOOK.screen);
+      await wait(ms(320));
+      setDownload(ready);
+      convertingRef.current = false;
+      setConverting(false);
+      if (run.current === token) {
+        setBusy(false);
+        setLook(null);
+      }
+    }
   };
 
   const remove = async (item: Item) => {
-    const left = items.filter((i) => i.id !== item.id);
+    const left = items.filter((i) => i.id !== item.id).map(clearRun);
     setItems(left);
+    setDownload(null);
     setStatus(`${item.file.name} removed.`);
     if (left.length) {
       const at = items.findIndex((i) => i.id === item.id);
@@ -255,6 +385,12 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   }, [deliver, toView]);
 
   useEffect(() => {
+    if (warmed.current || !items.some(canRun)) return;
+    warmed.current = true;
+    preload();
+  }, [items]);
+
+  useEffect(() => {
     itemsRef.current = items;
     if (!focusId.current) return;
     document.querySelector<HTMLElement>(`[data-remove="${focusId.current}"]`)?.focus();
@@ -267,13 +403,21 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const sharedTargets = sharedTargetsOf(items, sharedKind);
   const sharedTarget = sharedTargets.includes(chosen) ? chosen : (sharedTargets[0] ?? "");
   const allDone = sharedKind !== null && items.every((i) => ownFormat(i.ext) === sharedTarget);
-  const canConvert = sharedKind
-    ? sharedTargets.length > 0 && !allDone
-    : items.some((i) => i.targets.length > 0);
+  const canConvert = sharedKind ? sharedTargets.length > 0 && !allDone : items.some(canRun);
+  const lock = busy || converting;
+  const convertLabel = converting
+    ? "Converting"
+    : download
+      ? download.count === 1
+        ? "Download"
+        : "Download zip"
+      : "Convert";
+  const allBad = items.length > 0 && items.every(isBad);
 
   const pickShared = (value: string) => {
     setChosen(value);
-    setItems((prev) => prev.map((i) => (i.targets.includes(value) ? { ...i, target: value } : i)));
+    setDownload(null);
+    setItems((prev) => prev.map((i) => clearRun(i.targets.includes(value) ? { ...i, target: value } : i)));
   };
 
   const removeButton = (item: Item) => (
@@ -282,6 +426,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       className="row__remove"
       data-remove={item.id}
       aria-label={`Remove ${item.file.name}`}
+      disabled={converting}
       onClick={() => remove(item)}
     >
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
@@ -350,6 +495,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
             className="visually-hidden picker"
             type="file"
             multiple
+            disabled={converting}
             onChange={(e) => {
               deliver(e.currentTarget.files);
               e.currentTarget.value = "";
@@ -370,7 +516,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           <div className="panel">
             <ol className="panel__list" aria-label="Files on the converter">
               {items.map((item) => {
-                const done = sharedKind !== null && ownFormat(item.ext) === sharedTarget;
+                const done = sharedKind === "image" && ownFormat(item.ext) === sharedTarget;
                 return (
                   <li key={item.id} className={sharedKind ? "row row--shared" : "row"}>
                     <span className="ext-tag" data-kind={item.kind} aria-hidden="true">
@@ -380,17 +526,41 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                       <span className="row__text">{item.file.name}</span>
                       {done && <span className="row__note">already {sharedTarget}</span>}
                     </p>
-                    <span className="row__size">{formatBytes(item.file.size)}</span>
+                    <span className={item.status === "failed" ? "row__size row__size--failed" : "row__size"} title={item.error}>
+                      {item.status === "queued" && "Waiting"}
+                      {item.status === "working" && (
+                        <>
+                          <span className="row__spin" aria-hidden="true" />
+                          Converting
+                        </>
+                      )}
+                      {item.status === "done" && item.output && (
+                        <>
+                          <svg className="row__check" width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">
+                            <path d="M2.5 7.5l3 3 6-7" />
+                          </svg>
+                          {formatBytes(item.output.blob.size)}
+                        </>
+                      )}
+                      {item.status === "failed" && (isBad(item) ? item.error : "Couldn't convert")}
+                      {(item.status === "idle" || item.status === "skipped") && formatBytes(item.file.size)}
+                    </span>
                     {!sharedKind &&
                       (item.targets.length > 0 ? (
                         <FormatSelect
                           label={`Convert ${item.file.name} to`}
                           value={item.target}
                           options={item.targets}
-                          onChange={(target) => setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, target } : i)))}
+                          disabled={lock}
+                          onChange={(target) => {
+                            setDownload(null);
+                            setItems((prev) => prev.map((i) => clearRun(i.id === item.id ? { ...i, target } : i)));
+                          }}
                         />
+                      ) : isBad(item) ? (
+                        <span />
                       ) : (
-                        <p className="row__none">No formats yet</p>
+                        <p className="row__none">Coming soon</p>
                       ))}
                     {removeButton(item)}
                   </li>
@@ -398,7 +568,13 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
               })}
             </ol>
             <div className="panel__foot">
-              <p className="panel__count">{sharedKind ? noun(sharedKind, items.length) : plural(items.length)}</p>
+              <p className="panel__count">
+                {converting
+                  ? `${progress.n} of ${progress.total} done`
+                  : sharedKind
+                    ? noun(sharedKind, items.length)
+                    : plural(items.length)}
+              </p>
               <div className="panel__act">
                 {sharedKind &&
                   (sharedTargets.length > 0 ? (
@@ -406,13 +582,14 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                       label="Convert all files to"
                       value={sharedTarget}
                       options={sharedTargets}
+                      disabled={lock}
                       onChange={pickShared}
                     />
                   ) : (
-                    <p className="row__none">No formats yet</p>
+                    <p className="row__none">{allBad ? "Nothing to convert" : "Coming soon"}</p>
                   ))}
-                <button type="button" className="btn btn--primary btn--small" onClick={pull} disabled={busy || !canConvert}>
-                  Convert
+                <button type="button" className="btn btn--primary btn--small" onClick={pull} disabled={lock || !canConvert}>
+                  {convertLabel}
                 </button>
               </div>
             </div>

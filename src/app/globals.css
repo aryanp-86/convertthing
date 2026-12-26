@@ -833,7 +833,7 @@
   line-height: 1.3;
 }
 .panel__count {
-  padding-left: 8px;
+  padding-left: var(--space-xs);
   font: 600 var(--text-md)/1.3 var(--font-body);
   color: var(--color-ink);
 }
@@ -1232,6 +1232,58 @@
     padding-inline: var(--space-sm);
     font-size: var(--text-sm);
   }
+  .panel__foot {
+    flex-wrap: wrap;
+    row-gap: var(--space-xs);
+  }
+}
+.row__size {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2xs);
+}
+.row__size--failed {
+  color: var(--color-stamp);
+}
+.row__check {
+  flex: none;
+  color: color-mix(in oklab, var(--kind-image) 45%, var(--color-ink));
+}
+.row__check path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.row__spin {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--color-muted);
+  border-top-color: transparent;
+  border-radius: var(--radius-pill);
+  animation: spin 800ms linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.picker:disabled + .stamp,
+.picker:disabled + .stamp:hover {
+  background: var(--color-surface);
+  color: var(--stamp-ink);
+  box-shadow: none;
+  transform: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.picker:disabled + .stamp:hover::before {
+  box-shadow:
+    inset 0 0 0 3px var(--color-surface),
+    inset 0 0 0 4.5px currentColor;
 }
 @media (prefers-reduced-motion: reduce) {
   .t,
@@ -1266,6 +1318,9 @@
   }
   .panel,
   .bubble {
+    animation: none;
+  }
+  .row__spin {
     animation: none;
   }
 }

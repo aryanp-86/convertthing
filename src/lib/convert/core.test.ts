@@ -1,0 +1,129 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { beforeAll, describe, expect, it } from "vitest";
+import { ImageMagick, initializeImageMagick, type IMagickColor, MagickColors, MagickFormat, MagickImage, MagickImageCollection, MagickReadSettings, Orientation } from "@imagemagick/magick-wasm";
+import { applyLimits, convertImage } from "./core";
+import { ConvertError, type ImageFormat, type TargetFormat } from "./protocol";
+import { sniffImage } from "./sniff";
+
+const require = createRequire(import.meta.url);
+const SOURCES: ImageFormat[] = ["png", "jpg", "webp", "avif", "gif", "bmp", "tiff", "ico"];
+const TARGETS: TargetFormat[] = ["png", "jpg", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"];
+const WRITE_AS: Record<string, MagickFormat> = {
+  png: MagickFormat.Png,
+  jpg: MagickFormat.Jpeg,
+  webp: MagickFormat.WebP,
+  avif: MagickFormat.Avif,
+  gif: MagickFormat.Gif,
+  bmp: MagickFormat.Bmp,
+  tiff: MagickFormat.Tiff,
+  ico: MagickFormat.Ico,
+};
+
+const make = (format: ImageFormat, w = 40, h = 24, color: IMagickColor = MagickColors.Orange): Uint8Array =>
+  ImageMagick.read(color, w, h, (image) => image.write(WRITE_AS[format], (d) => d.slice()));
+
+const frames = (bytes: Uint8Array, format: ImageFormat) =>
+  ImageMagick.readCollection(bytes, new MagickReadSettings({ format: WRITE_AS[format] }), (c) => c.length);
+
+let oversize: Uint8Array;
+
+beforeAll(async () => {
+  await initializeImageMagick(readFileSync(require.resolve("@imagemagick/magick-wasm/magick.wasm")));
+  oversize = ImageMagick.read(MagickColors.Red, 25000, 10, (i) => i.write(MagickFormat.Bmp, (d) => d.slice()));
+  applyLimits();
+}, 60_000);
+
+describe("convertImage matrix", () => {
+  for (const from of SOURCES) {
+    for (const to of TARGETS) {
+      it(`${from} to ${to}`, () => {
+        const { bytes } = convertImage(make(from), from, to);
+        if (to === "pdf") expect(new TextDecoder().decode(bytes.subarray(0, 4))).toBe("%PDF");
+        else expect(sniffImage(bytes)).toBe(to);
+      });
+    }
+  }
+});
+
+describe("convertImage rules", () => {
+  it("flattens transparency onto white for jpg", () => {
+    const png = make("png", 20, 20, MagickColors.Transparent);
+    const { bytes } = convertImage(png, "png", "jpg");
+    const pixel = ImageMagick.read(bytes, (image) => image.getPixels((p) => Array.from(p.getPixel(2, 2)!)));
+    expect(pixel.length).toBeGreaterThan(0);
+    expect(pixel.every((v) => v > 250)).toBe(true);
+  });
+
+  const gif3 = () => {
+    const collection = MagickImageCollection.create();
+    for (const color of [MagickColors.Red, MagickColors.Green, MagickColors.Blue]) {
+      const frame = MagickImage.create(color, 16, 16);
+      frame.animationDelay = 10;
+      collection.push(frame);
+    }
+    const bytes = collection.write(MagickFormat.Gif, (d) => d.slice());
+    collection.dispose();
+    return bytes;
+  };
+
+  it("keeps all frames for gif to webp and gif to gif", () => {
+    const source = gif3();
+    expect(frames(source, "gif")).toBe(3);
+    expect(frames(convertImage(source, "gif", "webp").bytes, "webp")).toBe(3);
+    expect(frames(convertImage(source, "gif", "gif").bytes, "gif")).toBe(3);
+  });
+
+  it("keeps the first frame only for png", () => {
+    expect(frames(convertImage(gif3(), "gif", "png").bytes, "png")).toBe(1);
+  });
+
+  it("writes one pdf page per frame and one tiff directory per frame", () => {
+    const pdf = convertImage(gif3(), "gif", "pdf").bytes;
+    expect((new TextDecoder("latin1").decode(pdf).match(/\/Type\s*\/Page\b/g) ?? []).length).toBe(3);
+    expect(frames(convertImage(gif3(), "gif", "tiff").bytes, "tiff")).toBe(3);
+  });
+
+  it("caps ico at 256 without upscaling", () => {
+    const wide = convertImage(make("png", 600, 300), "png", "ico").bytes;
+    const [w, h] = ImageMagick.read(wide, new MagickReadSettings({ format: MagickFormat.Ico }), (i) => [i.width, i.height]);
+    expect(w).toBeLessThanOrEqual(256);
+    expect(Math.abs(w / h - 2)).toBeLessThan(0.05);
+    const small = convertImage(make("png", 32, 32), "png", "ico").bytes;
+    const [sw, sh] = ImageMagick.read(small, new MagickReadSettings({ format: MagickFormat.Ico }), (i) => [i.width, i.height]);
+    expect([sw, sh]).toEqual([32, 32]);
+  });
+
+  it("applies EXIF orientation before writing", () => {
+    const plain = make("jpg", 40, 24);
+    const tiff = [0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
+    const payload = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+    const length = payload.length + 2;
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, length >> 8, length & 255, ...payload, ...plain.subarray(2)]);
+    expect(ImageMagick.read(jpg, (i) => i.orientation)).toBe(Orientation.RightTop);
+    const { bytes } = convertImage(jpg, "jpg", "png");
+    const [w, h] = ImageMagick.read(bytes, (i) => [i.width, i.height]);
+    expect([w, h]).toEqual([24, 40]);
+  });
+
+  it("rejects garbage labelled png as unreadable", () => {
+    const run = () => convertImage(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), "png", "jpg");
+    expect(run).toThrow(ConvertError);
+    try {
+      run();
+    } catch (error) {
+      expect((error as ConvertError).code).toBe("unreadable");
+    }
+  });
+
+  it("rejects oversize dimensions as too_large", () => {
+    try {
+      convertImage(oversize, "bmp", "png");
+      throw new Error("did not throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConvertError);
+      expect((error as ConvertError).code).toBe("too_large");
+    }
+  });
+});

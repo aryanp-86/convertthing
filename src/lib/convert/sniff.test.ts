@@ -1,0 +1,71 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { beforeAll, describe, expect, it } from "vitest";
+import { ImageMagick, initializeImageMagick, MagickColors, MagickFormat } from "@imagemagick/magick-wasm";
+import { sniffImage } from "./sniff";
+
+const require = createRequire(import.meta.url);
+const enc = (s: string) => new TextEncoder().encode(s);
+
+function ftyp(major: string, compatible: string[]): Uint8Array {
+  const size = 16 + compatible.length * 4;
+  const b = new Uint8Array(size + 8);
+  b.set([0, 0, 0, size], 0);
+  b.set(enc("ftyp"), 4);
+  b.set(enc(major), 8);
+  compatible.forEach((c, i) => b.set(enc(c), 16 + i * 4));
+  return b;
+}
+
+beforeAll(async () => {
+  await initializeImageMagick(readFileSync(require.resolve("@imagemagick/magick-wasm/magick.wasm")));
+}, 60_000);
+
+describe("sniffImage", () => {
+  const formats = [
+    ["png", MagickFormat.Png],
+    ["jpg", MagickFormat.Jpeg],
+    ["gif", MagickFormat.Gif],
+    ["webp", MagickFormat.WebP],
+    ["bmp", MagickFormat.Bmp],
+    ["tiff", MagickFormat.Tiff],
+    ["ico", MagickFormat.Ico],
+    ["avif", MagickFormat.Avif],
+  ] as const;
+  for (const [name, format] of formats) {
+    it(`detects ${name}`, () => {
+      const bytes = ImageMagick.read(MagickColors.Red, 12, 12, (i) => i.write(format, (d) => d.slice()));
+      expect(sniffImage(bytes)).toBe(name);
+    });
+  }
+
+  it("detects big-endian tiff", () => expect(sniffImage(new Uint8Array([0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8]))).toBe("tiff"));
+  it("detects jxl codestream and container", () => {
+    expect(sniffImage(new Uint8Array([0xff, 0x0a, 1, 2]))).toBe("jxl");
+    expect(sniffImage(new Uint8Array([0, 0, 0, 0x0c, 0x4a, 0x58, 0x4c, 0x20, 0x0d, 0x0a, 0x87, 0x0a]))).toBe("jxl");
+  });
+  it("detects avif by major brand", () => expect(sniffImage(ftyp("avif", ["mif1"]))).toBe("avif"));
+  it("detects avif by compatible brand under a mif1 major", () => expect(sniffImage(ftyp("mif1", ["miaf", "avif"]))).toBe("avif"));
+  it("detects heic brands", () => {
+    expect(sniffImage(ftyp("heic", ["mif1"]))).toBe("heic");
+    expect(sniffImage(ftyp("mif1", ["heic"]))).toBe("heic");
+    expect(sniffImage(ftyp("msf1", []))).toBe("heic");
+  });
+  it("ignores unrelated ISO-BMFF brands", () => expect(sniffImage(ftyp("isom", ["mp42"]))).toBeNull());
+
+  it("detects svg with BOM, xml declaration, comment and doctype", () => {
+    expect(sniffImage(enc('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe("svg");
+    expect(sniffImage(enc('\ufeff<?xml version="1.0"?>\n<!-- c -->\n<!DOCTYPE svg PUBLIC "x" "y">\n<svg width="1"/>'))).toBe("svg");
+    expect(sniffImage(enc("<html><svg></svg></html>"))).toBeNull();
+  });
+
+  it("rejects empty, truncated, random, text and pdf input", () => {
+    expect(sniffImage(new Uint8Array())).toBeNull();
+    expect(sniffImage(new Uint8Array([0x89, 0x50]))).toBeNull();
+    expect(sniffImage(new Uint8Array([0x00]))).toBeNull();
+    expect(sniffImage(new Uint8Array([7, 33, 99, 120, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]))).toBeNull();
+    expect(sniffImage(enc("hello world, this is plain text"))).toBeNull();
+    expect(sniffImage(enc("%PDF-1.7\n1 0 obj"))).toBeNull();
+  });
+});

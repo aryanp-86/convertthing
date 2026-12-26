@@ -1,0 +1,48 @@
+import { initializeImageMagick } from "@imagemagick/magick-wasm";
+import { applyLimits, convertImage } from "./core";
+import { retryable } from "./once";
+import { ConvertError, ENGINE_CRASH_MESSAGE, ENGINE_LOAD_MESSAGE, type WorkerRequest, type WorkerResponse } from "./protocol";
+
+const scope = self as unknown as {
+  onmessage: ((e: MessageEvent<WorkerRequest>) => void) | null;
+  postMessage(message: WorkerResponse, transfer?: Transferable[]): void;
+};
+
+async function loadWasm(): Promise<Uint8Array> {
+  const url = new URL("@imagemagick/magick-wasm/magick.wasm", import.meta.url);
+  const response = await fetch(url.href);
+  if (!response.ok) throw new Error(`Couldn't load the image engine (${response.status})`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+const init = retryable(async () => {
+  await initializeImageMagick(await loadWasm());
+  applyLimits();
+  scope.postMessage({ type: "ready" });
+});
+
+scope.onmessage = async (event) => {
+  const message = event.data;
+  if (message.type === "init") {
+    await init().catch(() => undefined);
+    return;
+  }
+  const { id } = message;
+  try {
+    await init();
+  } catch {
+    scope.postMessage({ type: "error", id, code: "failed", message: ENGINE_LOAD_MESSAGE });
+    return;
+  }
+  try {
+    const { bytes, mime } = convertImage(new Uint8Array(message.bytes), message.from, message.to);
+    const buffer = bytes.buffer as ArrayBuffer;
+    scope.postMessage({ type: "done", id, bytes: buffer, mime }, [buffer]);
+  } catch (error) {
+    if (error instanceof ConvertError) {
+      scope.postMessage({ type: "error", id, code: error.code, message: error.message });
+    } else {
+      scope.postMessage({ type: "error", id, code: "failed", message: ENGINE_CRASH_MESSAGE, fatal: true });
+    }
+  }
+};

@@ -1,0 +1,38 @@
+export type ImageFormat =
+  | "png"
+  | "jpg"
+  | "gif"
+  | "webp"
+  | "bmp"
+  | "tiff"
+  | "ico"
+  | "avif"
+  | "heic"
+  | "jxl"
+  | "svg";
+
+export type TargetFormat = "png" | "jpg" | "webp" | "avif" | "gif" | "bmp" | "tiff" | "ico" | "pdf";
+
+export type ConvertErrorCode = "unreadable" | "too_large" | "unsupported" | "failed";
+
+export type WorkerRequest =
+  | { type: "init" }
+  | { type: "convert"; id: number; bytes: ArrayBuffer; from: ImageFormat; to: TargetFormat };
+
+export type WorkerResponse =
+  | { type: "ready" }
+  | { type: "done"; id: number; bytes: ArrayBuffer; mime: string }
+  | { type: "error"; id: number; code: ConvertErrorCode; message: string; fatal?: boolean };
+
+export const ENGINE_LOAD_MESSAGE = "Couldn't load the image engine. Check your connection and try again.";
+export const ENGINE_CRASH_MESSAGE = "The image engine crashed. Try again.";
+
+export class ConvertError extends Error {
+  readonly code: ConvertErrorCode;
+
+  constructor(code: ConvertErrorCode, message: string) {
+    super(message);
+    this.name = "ConvertError";
+    this.code = code;
+  }
+}

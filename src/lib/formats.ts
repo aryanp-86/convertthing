@@ -39,7 +39,7 @@ const TARGETS: Record<FileKind, string[]> = {
 const KIND_BY_EXT: Record<string, FileKind> = Object.fromEntries(
   (
     [
-      ["image", "png jpg jpeg webp avif gif bmp tif tiff ico heic heif svg"],
+      ["image", "png jpg jpeg webp avif gif bmp tif tiff ico heic heif svg jxl"],
       ["video", "mp4 webm mov mkv avi m4v wmv flv mpeg mpg 3gp"],
       ["audio", "mp3 wav ogg oga flac aac m4a opus wma aiff"],
       ["document", "pdf doc docx odt rtf txt html htm md markdown"],
