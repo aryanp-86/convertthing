@@ -1,0 +1,9 @@
+export PATH="$HOME/.nvm/versions/node/v22.23.1/bin:/usr/local/bin:$PATH"
+
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ] && [ "$local_sha" != "$zero" ]; then
+    pnpm test:e2e
+    exit $?
+  fi
+done

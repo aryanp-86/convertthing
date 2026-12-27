@@ -10,7 +10,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "prepare": "husky"
   },
   "dependencies": {
     "@imagemagick/magick-wasm": "0.0.47",
@@ -43,6 +44,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "husky": "9.1.7",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "5.1.2"

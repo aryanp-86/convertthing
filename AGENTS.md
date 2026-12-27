@@ -27,6 +27,8 @@ The shell finds Volta first, and Volta has no pnpm. Prefix commands with `PATH=$
 - `pnpm exec tsc --noEmit`
 - `pnpm build`
 
+Husky hooks live in `.husky/`. `pre-commit` runs `pnpm test`. `pre-push` runs `pnpm test:e2e` only when the push updates `main` on the remote. Both prepend the nvm Node path to PATH so they can find pnpm.
+
 ## Image conversion
 
 Conversion runs in the browser. `src/lib/convert/` holds the magic-byte sniffer, the pure `convertImage` function over `@imagemagick/magick-wasm`, the module worker, the main-thread engine (queue, timeout, crash recovery) and the download packaging (fflate zip). Dependency versions are pinned exactly.

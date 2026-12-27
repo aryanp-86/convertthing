@@ -55,7 +55,7 @@ test.describe("failure notice on a wide screen", () => {
 test.describe("failure notice on a narrow screen", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("shows a toast pinned to the viewport, and Close hides it", async ({ page }) => {
+  test("shows a toast pinned to the top of the viewport, and Close hides it", async ({ page }) => {
     await fail(page);
     const toast = page.locator(".toast");
     await expect(toast).toBeVisible();
@@ -63,8 +63,8 @@ test.describe("failure notice on a narrow screen", () => {
     await expect(toast).not.toContainText("Trace ID");
     await expect(page.locator(".bubble--alert")).toBeHidden();
     const box = (await toast.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(844);
-    expect(box.y + box.height).toBeGreaterThan(780);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeLessThan(40);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     const after = (await toast.boundingBox())!;
     expect(after.y).toBeCloseTo(box.y, 0);

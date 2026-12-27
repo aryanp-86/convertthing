@@ -730,15 +730,15 @@
   width: var(--gw);
   min-height: var(--gh);
   place-items: stretch;
-  transform-origin: 100% 80%;
+  padding-block: calc(var(--u) * 12);
+  transform-origin: 50% 0;
 }
 .bubble--alert::before {
-  left: auto;
-  right: calc(var(--u) * -9);
-  top: 58%;
+  left: calc(50% - var(--u) * 8);
+  top: calc(var(--u) * -9);
   border: 0;
   border-top: 1.5px solid var(--color-line);
-  border-right: 1.5px solid var(--color-line);
+  border-left: 1.5px solid var(--color-line);
 }
 .alert__text,
 .alert__trace {
@@ -833,10 +833,10 @@
   display: none;
   position: fixed;
   left: 50%;
-  bottom: var(--space-md);
+  top: var(--space-md);
   z-index: var(--z-toast);
   width: min(calc(100vw - 2 * var(--space-md)), 24rem);
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-md);
   border: 1.5px solid var(--color-line);
   border-radius: var(--radius-card);
   background: var(--color-surface);
@@ -1466,9 +1466,7 @@
 }
 @media (max-width: 20rem) {
   .toast {
-    top: var(--space-md);
     right: var(--space-md);
-    bottom: auto;
     left: auto;
     transform: none;
     animation-name: toast-in-corner;

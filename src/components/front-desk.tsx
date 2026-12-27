@@ -151,7 +151,7 @@ const sceneBox = {
   ...box("d", DESK_PANEL),
   ...box("s", SIGN),
   ...box("b", BUBBLE),
-  ...box("g", ALERT_BUBBLE),
+  ...box("g", { ...ALERT_BUBBLE, x: `${ALERT_BUBBLE.x} + var(--mx-shift)` }),
 } as CSSProperties;
 
 export function FrontDesk({ title, lead }: { title: string; lead: string }) {
