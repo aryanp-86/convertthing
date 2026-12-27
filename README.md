@@ -39,6 +39,14 @@ Spreadsheets, slides, archives, ebooks, ODT, RTF, and old .doc files are recogni
 - Copying Hindi text out of a PDF this app made gives letters in the wrong order.
 - Hindi text read from PDFs made by Chrome loses some characters, and the app says so.
 
+## Analytics
+
+Production builds that have a PostHog project token send usage events, conversion logs (format, size, duration, error), session replays and console output to PostHog. Events and logs never include file names, and file contents are never sent. Session replays hide the file rows and the status line, so file names are not recorded. Uncaught errors go to PostHog error tracking. Builds without a token, and all dev builds, send nothing.
+
+When a conversion fails, Gon shows the PostHog session ID as a trace ID, in a toast on small screens. The ID finds the replay, events and logs for that session in PostHog.
+
+Set `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` to turn it on. `NEXT_PUBLIC_POSTHOG_HOST` defaults to `https://us.i.posthog.com`. `.env.example` lists both variables.
+
 ## Fonts
 
 Noto Sans Devanagari is under the SIL Open Font License. The license is at `public/fonts/noto-sans-devanagari/OFL.txt`. Roboto ships with pdfmake.

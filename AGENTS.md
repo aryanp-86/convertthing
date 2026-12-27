@@ -34,3 +34,7 @@ Conversion runs in the browser. `src/lib/convert/` holds the magic-byte sniffer,
 ## Document conversion
 
 Documents use the same pattern. `document-read.ts`, `docx-read.ts` and `pdf-text.ts` turn pdf, docx, txt, md and html into a shared `Doc` model, and `document-write.ts`, `docx-write.ts` and `pdf-write.ts` write it back out. `document.worker.ts` loads each of those on demand, and `document-engine.ts` is its main-thread queue. pdf.js runs the legacy build with a fake worker inside our worker. `scripts/copy-vendor.mjs` copies the pdf.js assets and Roboto into the git-ignored `public/vendor/` before `dev` and `build`. Hindi text from PDFs goes through `devanagari.ts`.
+
+## Analytics
+
+posthog-js is set up in `src/instrumentation-client.ts`. The gate and the `track` and `log` helpers are in `src/lib/analytics.ts`. It runs in production builds only, and only when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.

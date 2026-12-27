@@ -27,6 +27,7 @@
     "next": "16.5.3",
     "pdfjs-dist": "6.5.438",
     "pdfmake": "0.3.16",
+    "posthog-js": "1.467.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

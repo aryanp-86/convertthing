@@ -32,6 +32,7 @@ export const SCREEN = { x: 654 + DX, y: -100, w: 522, h: 314 };
 export const DESK_PANEL = { x: 142, y: 370, w: 306, h: 104 };
 export const SIGN = { x: 82, y: -30, w: 506, h: 194 };
 export const BUBBLE = { x: 368, y: 204, w: 236, h: 62 };
+export const ALERT_BUBBLE = { x: 500, y: 296, w: 252, h: 120 };
 const HEAD_Y = -194;
 
 type Props = {

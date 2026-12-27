@@ -69,7 +69,7 @@ export const rows = (page: Page) => page.getByRole("list", { name: "Files on the
 
 export const row = (page: Page, name: string) => rows(page).filter({ hasText: name });
 
-export const status = (page: Page) => page.getByRole("status");
+export const status = (page: Page) => page.locator("p[role=status]");
 
 export async function pick(page: Page, label: string, option: string) {
   await page.getByRole("combobox", { name: label }).click();

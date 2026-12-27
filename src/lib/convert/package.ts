@@ -119,6 +119,7 @@ export function saveBlob(blob: Blob, filename: string) {
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
+  a.className = "ph-no-capture";
   document.body.append(a);
   a.click();
   a.remove();

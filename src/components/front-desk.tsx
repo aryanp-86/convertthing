@@ -13,8 +13,9 @@ import type { ConvertError, ImageFormat, TargetFormat } from "@/lib/convert/prot
 import { sniffDocument, sniffImage } from "@/lib/convert/sniff";
 import { readZipDirectory } from "@/lib/convert/zip";
 import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetsFor, type FileKind } from "@/lib/formats";
+import { exception, log, now, sessionId, track } from "@/lib/analytics";
 import { FormatSelect } from "./format-select";
-import { BUBBLE, DESK_PANEL, gazeVars, LOOK, OfficeScene, SCREEN, SIGN, VIEW_W, type Pose, type Spot } from "./office-scene";
+import { ALERT_BUBBLE, BUBBLE, DESK_PANEL, gazeVars, LOOK, OfficeScene, SCREEN, SIGN, VIEW_W, type Pose, type Spot } from "./office-scene";
 
 type Status = "idle" | "queued" | "working" | "done" | "skipped" | "failed";
 type Item = {
@@ -108,7 +109,7 @@ const box = (prefix: string, r: { x: number; y: number; w: number; h: number }) 
   [`--${prefix}h`]: `${(r.h / VIEW_H) * 100}%`,
 });
 
-const sceneBox = { ...box("p", SCREEN), ...box("d", DESK_PANEL), ...box("s", SIGN), ...box("b", BUBBLE) } as CSSProperties;
+const sceneBox = { ...box("p", SCREEN), ...box("d", DESK_PANEL), ...box("s", SIGN), ...box("b", BUBBLE), ...box("g", ALERT_BUBBLE) } as CSSProperties;
 
 export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const inputId = useId();
@@ -156,6 +157,10 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const [converting, setConverting] = useState(false);
   const [progress, setProgress] = useState({ n: 0, total: 0 });
   const [download, setDownload] = useState<Download | null>(null);
+  const [failure, setFailure] = useState<{ traceId?: string } | null>(null);
+  const [heldFailure, setHeldFailure] = useState<typeof failure>(null);
+  const [copied, setCopied] = useState(false);
+  const noticeHeld = failure !== null && heldFailure === failure;
 
   const ms = (n: number) => (reduced.current ? 0 : n);
 
@@ -230,6 +235,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       pendingCount.current += accepted.length;
       pending.current.push(mapPool(accepted, INTAKE_CONCURRENCY, (file) => buildItem(file, `f${seq.current++}`)));
       setDownload(null);
+      setFailure(null);
       setStatus(`${plural(accepted.length)} handed to Gon at the front desk.${capMessage ? ` ${capMessage}` : ""}`);
       const token = ++run.current;
       const sheets = Math.min(pendingCount.current, MAX_SHEETS);
@@ -303,6 +309,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     const todo = jobs.filter((j) => ownFormat(j.item.ext) !== j.to);
     if (!todo.length) return;
     const token = ++run.current;
+    setFailure(null);
     convertingRef.current = true;
     setConverting(true);
     setBusy(true);
@@ -318,6 +325,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     if (todo.some((j) => j.to === "gif")) preload();
     setStatus(sharedKind ? `Converting ${noun(sharedKind, todo.length)} to ${sharedTarget}.` : `Converting ${plural(todo.length)}.`);
     let ready: Download | null = null;
+    let downloadFailed = false;
     try {
       setLook(LOOK.knob);
       setPose("lever");
@@ -331,6 +339,8 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       let trimmed = 0;
       for (const { item, to } of todo) {
         setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "working" } : i)));
+        const started = now();
+        const common = { kind: item.kind, from: item.source, to, input_bytes: item.file.size };
         try {
           let output: Output;
           let note: string | undefined;
@@ -361,9 +371,17 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
             output = { name: outputName(item.file.name, to), format: to, blob: result.blob };
           }
           results.set(item.id, output);
+          track("conversion_completed", { ...common, output_bytes: outputBytes(output), duration_ms: Math.round(now() - started), note });
           setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "done", output, note, progress: undefined } : i)));
         } catch (error) {
           const message = (error as ConvertError).message || "Conversion failed";
+          const raw = (error as Partial<ConvertError>).code;
+          const code = raw ?? "unknown";
+          const duration_ms = Math.round(now() - started);
+          const trace_id = sessionId();
+          track("conversion_failed", { ...common, code, message, duration_ms, trace_id });
+          log.error("conversion failed", { ...common, code, message, duration_ms, trace_id });
+          if (raw === undefined || raw === "failed") exception(error, { ...common, code, duration_ms, trace_id });
           results.set(item.id, message);
           setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "failed", error: message } : i)));
         }
@@ -394,6 +412,8 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           const built = await buildDownload(outputs);
           ready = { ...built, count: outputs.length };
         } catch {
+          downloadFailed = true;
+          log.warn("download build failed", { outputs: outputs.length, trace_id: sessionId() });
           reason ||= "Couldn't build the download";
         }
       }
@@ -402,12 +422,24 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
         skipped && `${skipped} skipped`,
         failed && `${failed} failed`,
       ].filter(Boolean);
+      const summary = { converted, skipped, failed, trimmed, download_ready: Boolean(ready) };
+      if (failed || downloadFailed) {
+        setCopied(false);
+        setFailure({ traceId: sessionId() });
+      }
+      track("conversion_batch_finished", summary);
+      log.info("conversion batch finished", summary);
       setStatus(
         ready
           ? `Done. ${parts.join(", ")}.${trimmed ? ` ${trimmed} GIF${trimmed === 1 ? "" : "s"} trimmed to 15 seconds.` : ""} Your download is ready.`
           : `Nothing to download. ${[parts.join(", "), reason.replace(/\.$/, "")].filter(Boolean).join(". ")}.`,
       );
-    } catch {
+    } catch (error) {
+      const trace_id = sessionId();
+      log.error("conversion run crashed", { message: error instanceof Error ? error.message : String(error), trace_id });
+      exception(error, { trace_id });
+      setCopied(false);
+      setFailure({ traceId: trace_id });
       setStatus("Something went wrong while converting. Try again.");
     } finally {
       setLeverDown(false);
@@ -428,6 +460,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     const left = items.filter((i) => i.id !== item.id).map(clearRun);
     setItems(left);
     setDownload(null);
+    setFailure(null);
     setStatus(`${item.file.name} removed.`);
     if (left.length) {
       const at = items.findIndex((i) => i.id === item.id);
@@ -442,6 +475,12 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     if (!(await walk("desk", 380, token))) return;
     setBusy(false);
   };
+
+  useEffect(() => {
+    if (!failure || noticeHeld) return;
+    const timer = setTimeout(() => setFailure(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [failure, noticeHeld]);
 
   useEffect(() => {
     const mq = matchMedia("(prefers-reduced-motion: reduce)");
@@ -552,6 +591,33 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     </button>
   );
 
+  const copyTrace = async () => {
+    try {
+      await navigator.clipboard.writeText(failure?.traceId ?? "");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  };
+
+  const failureBody = failure && (
+    <>
+      <p className="alert__text">Looks like a converter is down.</p>
+      {failure.traceId && (
+        <p className="alert__trace">
+          Trace ID: <code>{failure.traceId}</code>
+          <button type="button" className="alert__copy" onClick={copyTrace}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </p>
+      )}
+      <button type="button" className="alert__close" aria-label="Close" onClick={() => setFailure(null)}>
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M3 3l8 8M11 3l-8 8" />
+        </svg>
+      </button>
+    </>
+  );
+
   return (
     <section className="hero container" aria-labelledby={`${inputId}-title`}>
       <div
@@ -628,13 +694,19 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           </p>
         )}
 
+        {failure && spot === "machine" && (
+          <div className="bubble bubble--alert" role="status" onPointerEnter={() => setHeldFailure(failure)} onPointerLeave={() => setHeldFailure(null)} onFocus={() => setHeldFailure(failure)} onBlur={() => setHeldFailure(null)}>
+            {failureBody}
+          </div>
+        )}
+
         {screenOn && (
           <div className="panel">
             <ol className="panel__list" aria-label="Files on the converter">
               {items.map((item) => {
                 const done = sharedTarget !== "" && sharedKind !== null && ownFormat(item.ext) === sharedTarget;
                 return (
-                  <li key={item.id} className={sharedKind ? "row row--shared" : "row"}>
+                  <li key={item.id} className={sharedKind ? "row row--shared ph-no-capture" : "row ph-no-capture"}>
                     <span className="ext-tag" data-kind={item.kind} aria-hidden="true">
                       {item.ext || "file"}
                     </span>
@@ -718,7 +790,13 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
         )}
       </div>
 
-      <p className="visually-hidden" role="status" aria-live="polite">
+      {failure && (
+        <div className="toast" role="status" onPointerEnter={() => setHeldFailure(failure)} onPointerLeave={() => setHeldFailure(null)} onFocus={() => setHeldFailure(failure)} onBlur={() => setHeldFailure(null)}>
+          {failureBody}
+        </div>
+      )}
+
+      <p className="visually-hidden ph-no-capture" role="status" aria-live="polite">
         {status}
       </p>
     </section>
