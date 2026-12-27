@@ -27,16 +27,14 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `pnpm build && pnpm start --port ${PORT}`,
+      command: `node e2e/exit-with-parent.mjs "pnpm build && pnpm start --port ${PORT}"`,
       url: `http://localhost:${PORT}`,
-      reuseExistingServer: !process.env.CI,
       timeout: 300_000,
     },
     {
-      command: `node e2e/https-proxy.mjs ${TLS_PORT} ${PORT}`,
+      command: `node e2e/exit-with-parent.mjs "node e2e/https-proxy.mjs ${TLS_PORT} ${PORT}"`,
       url: `https://localhost:${TLS_PORT}`,
       ignoreHTTPSErrors: true,
-      reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },
   ],

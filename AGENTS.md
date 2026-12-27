@@ -27,6 +27,8 @@ The shell finds Volta first, and Volta has no pnpm. Prefix commands with `PATH=$
 - `pnpm exec tsc --noEmit`
 - `pnpm build`
 
+Playwright starts both e2e servers through `e2e/exit-with-parent.mjs`. When Playwright exits, even from `kill -9`, the script reads end of file on stdin and sends SIGTERM to its process group. The servers are never reused, so a process left on port 3491 or 3492 makes the run fail with "is already used".
+
 Husky hooks live in `.husky/`. `pre-commit` runs `pnpm test`. `pre-push` runs `pnpm test:e2e` only when the push updates `main` on the remote. Both prepend the nvm Node path to PATH so they can find pnpm.
 
 ## Image conversion

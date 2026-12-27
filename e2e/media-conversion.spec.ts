@@ -73,7 +73,7 @@ test.describe("mixed batches", () => {
   test("converts an image and an audio file, each to its own format", async ({ page }) => {
     await openApp(page);
     await addFiles(page, "sample.png", "sample.wav");
-    await expect(page.getByText("2 files", { exact: true })).toBeVisible();
+    await expect(page.getByText("2 files", { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Convert all files to" })).toHaveCount(0);
     await expect(status(page)).toContainText("Pick a format for each.");
     await pick(page, "Convert sample.png to", "webp");
