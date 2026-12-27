@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { DOC_TARGETS, sharedDocTargets, type DocFormat, type DocTarget } from "@/lib/convert/document-plan";
 import { convertDocument } from "@/lib/convert/document-engine";
 import { convert, preload } from "@/lib/convert/engine";
@@ -15,7 +15,7 @@ import { readZipDirectory } from "@/lib/convert/zip";
 import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetsFor, type FileKind } from "@/lib/formats";
 import { exception, log, now, sessionId, track } from "@/lib/analytics";
 import { FormatSelect } from "./format-select";
-import { ALERT_BUBBLE, BUBBLE, DESK_PANEL, gazeVars, LOOK, OfficeScene, SCREEN, SIGN, VIEW_W, type Pose, type Spot } from "./office-scene";
+import { ALERT_BUBBLE, BASE_W, BUBBLE, DESK_PANEL, FLOOR_DY, gazeVars, layout, OfficeScene, SIGN, type Pose, type Spot } from "./office-scene";
 
 type Status = "idle" | "queued" | "working" | "done" | "skipped" | "failed";
 type Item = {
@@ -36,8 +36,8 @@ type Item = {
 type Download = { blob: Blob; filename: string; count: number };
 type Gaze = readonly [number, number] | null;
 
-const VIEW_Y = -170;
-const VIEW_H = 820;
+const VIEW_Y = -160;
+const VIEW_H = 770 + FLOOR_DY;
 const MAX_SHEETS = 3;
 const MAX_FILES = 200;
 const INTAKE_CONCURRENCY = 4;
@@ -102,20 +102,38 @@ function sharedTargetsOf(list: Item[], kind: FileKind | null): string[] {
   return sharedProducible(infos, kindTargets(kind)).filter((t) => !list.every((i) => ownFormat(i.ext) === t));
 }
 
-const box = (prefix: string, r: { x: number; y: number; w: number; h: number }) => ({
-  [`--${prefix}x`]: `${(r.x / VIEW_W) * 100}%`,
+const walkDistance = (w: number) => {
+  const { spots } = layout(w);
+  return spots.machine[0] - spots.out[0];
+};
+
+const stretch = (ms: number, w: number) => ms * Math.min(2, walkDistance(w) / walkDistance(BASE_W));
+
+type Extent = number | string;
+type Box = { x: Extent; y: number; w: Extent; h: number };
+
+const box = (prefix: string, r: Box) => ({
+  [`--${prefix}x`]: `calc((${r.x}) / var(--view-w) * 100%)`,
   [`--${prefix}y`]: `${((r.y - VIEW_Y) / VIEW_H) * 100}%`,
-  [`--${prefix}w`]: `${(r.w / VIEW_W) * 100}%`,
+  [`--${prefix}w`]: `calc((${r.w}) / var(--view-w) * 100%)`,
   [`--${prefix}h`]: `${(r.h / VIEW_H) * 100}%`,
 });
 
-const sceneBox = { ...box("p", SCREEN), ...box("d", DESK_PANEL), ...box("s", SIGN), ...box("b", BUBBLE), ...box("g", ALERT_BUBBLE) } as CSSProperties;
+const sceneBox = {
+  ...box("p", { x: "794 + var(--d) - var(--grow)", y: -100, w: "522 + var(--grow)", h: 314 }),
+  ...box("d", DESK_PANEL),
+  ...box("s", SIGN),
+  ...box("b", BUBBLE),
+  ...box("g", ALERT_BUBBLE),
+} as CSSProperties;
 
 export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const sceneRef = useRef<HTMLDivElement>(null);
+  const [viewW, setViewW] = useState(BASE_W);
+  const layRef = useRef(layout(BASE_W));
   const run = useRef(0);
   const seq = useRef(0);
   const depth = useRef(0);
@@ -162,6 +180,23 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const [copied, setCopied] = useState(false);
   const noticeHeld = failure !== null && heldFailure === failure;
 
+  useLayoutEffect(() => {
+    layRef.current = layout(viewW);
+  }, [viewW]);
+
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const measure = () => {
+      const { width, height } = svg.getBoundingClientRect();
+      if (height > 0) setViewW((width * VIEW_H) / height);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+
   const ms = (n: number) => (reduced.current ? 0 : n);
 
   const walk = useCallback(async (to: Spot, duration: number, token: number) => {
@@ -186,7 +221,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const writeGaze = useCallback((g: Gaze) => {
     const el = teddyEl.current;
     if (!el) return;
-    const { gx, gy, hr } = gazeVars(spotRef.current, g);
+    const { gx, gy, hr } = gazeVars(layRef.current.spots, spotRef.current, g);
     el.style.setProperty("--gx", String(gx));
     el.style.setProperty("--gy", String(gy));
     el.style.setProperty("--hr", `${hr}deg`);
@@ -250,11 +285,11 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setHeld(0);
       setFlying(0);
       setTray(sheets);
-      setLook(LOOK.tray);
+      setLook(layRef.current.look.tray);
       setHopKey((k) => k + 1);
       if (spotRef.current !== "desk") {
         setPose("rest");
-        if (spotRef.current === "machine" && !(await walk("out", 480, token))) return;
+        if (spotRef.current === "machine" && !(await walk("out", stretch(480, layRef.current.w), token))) return;
         if (!(await walk("desk", 360, token))) return;
       }
       if (!(await pause(220))) return;
@@ -263,9 +298,9 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setTray(0);
       setHeld(sheets);
       setPose("carry");
-      setLook(LOOK.hopper);
+      setLook(layRef.current.look.hopper);
       if (!(await walk("out", 420, token))) return;
-      if (!(await walk("machine", 520, token))) return;
+      if (!(await walk("machine", stretch(520, layRef.current.w), token))) return;
       setPose("toss");
       if (!(await pause(280))) return;
       setHeld(0);
@@ -279,7 +314,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setFlying(0);
       setItems((prev) => [...prev.map(clearRun), ...arrived]);
       setPose("rest");
-      setLook(LOOK.screen);
+      setLook(layRef.current.look.screen);
       setBusy(false);
       const all = [...itemsRef.current, ...arrived];
       const kind = sharedKindOf(all);
@@ -327,7 +362,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     let ready: Download | null = null;
     let downloadFailed = false;
     try {
-      setLook(LOOK.knob);
+      setLook(layRef.current.look.knob);
       setPose("lever");
       await wait(ms(280));
       setPose("pull");
@@ -444,7 +479,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     } finally {
       setLeverDown(false);
       setPose("rest");
-      setLook(LOOK.screen);
+      setLook(layRef.current.look.screen);
       await wait(ms(320));
       setDownload(ready);
       convertingRef.current = false;
@@ -640,7 +675,8 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
 
         <svg
           ref={svgRef}
-          viewBox={`0 ${VIEW_Y} ${VIEW_W} ${VIEW_H}`}
+          viewBox={`0 ${VIEW_Y} ${BASE_W} ${VIEW_H}`}
+          preserveAspectRatio="xMinYMin meet"
           role="img"
           aria-label="Gon, a teddy bear receptionist with a headset, at the file collector desk beside a converter machine with a lever and a screen"
         >
@@ -661,6 +697,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
             target={dragging}
             screenOn={screenOn}
             leverDown={leverDown}
+            viewW={viewW}
           />
         </svg>
 
@@ -782,7 +819,15 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                     <p className="row__none">{allBad ? "Nothing to convert" : "Coming soon"}</p>
                   ))}
                 <button type="button" className="btn btn--primary btn--small" onClick={pull} disabled={lock || !canConvert}>
-                  {convertLabel}
+                  <span>
+                    <span className={converting ? "btn__label--swap" : undefined}>{convertLabel}</span>
+                    {!download && (
+                      <span className="btn__count">
+                        {" "}
+                        {converting ? `${progress.n} of ${progress.total} done` : plural(items.length)}
+                      </span>
+                    )}
+                  </span>
                 </button>
               </div>
             </div>

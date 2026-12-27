@@ -3,21 +3,31 @@ import type { CSSProperties } from "react";
 export type Spot = "desk" | "out" | "machine";
 export type Pose = "rest" | "reach" | "carry" | "toss" | "lever" | "pull";
 
-export const VIEW_W = 1340;
-const DX = VIEW_W - 1200;
+export const BASE_W = 1340;
+export const FLOOR_DY = 67;
 
-export const SPOTS: Record<Spot, [number, number]> = {
-  desk: [300, 442],
-  out: [592, 458],
-  machine: [722 + DX, 482],
-};
+const MONITOR_SHIFT = 268;
 
-export const LOOK = {
-  tray: [412, 300],
-  hopper: [880 + DX, 240],
-  screen: [915 + DX, 57],
-  knob: [792 + DX, 314],
-} as const;
+export function layout(w: number) {
+  const dx = w - 1200;
+  const grow = Math.max(0, w - BASE_W - MONITOR_SHIFT);
+  const mx = dx - grow / 2;
+  const spots: Record<Spot, [number, number]> = {
+    desk: [300, 442 + FLOOR_DY],
+    out: [592, 458 + FLOOR_DY],
+    machine: [722 + mx, 482 + FLOOR_DY],
+  };
+  const screen = { x: 794 + (w - BASE_W - grow), y: -100, w: 522 + grow, h: 314 };
+  const look = {
+    tray: [412, 300 + FLOOR_DY],
+    hopper: [880 + mx, 240 + FLOOR_DY],
+    screen: [screen.x + screen.w / 2, 57],
+    knob: [792 + mx, 314 + FLOOR_DY],
+  } as const;
+  return { w, dx, mx, spots, look, screen };
+}
+
+export type Layout = ReturnType<typeof layout>;
 
 const ARMS: Record<Pose, [number, number]> = {
   rest: [10, -10],
@@ -28,11 +38,10 @@ const ARMS: Record<Pose, [number, number]> = {
   pull: [10, 16],
 };
 
-export const SCREEN = { x: 654 + DX, y: -100, w: 522, h: 314 };
-export const DESK_PANEL = { x: 142, y: 370, w: 306, h: 104 };
+export const DESK_PANEL = { x: 142, y: 370 + FLOOR_DY, w: 306, h: 104 };
 export const SIGN = { x: 82, y: -30, w: 506, h: 194 };
-export const BUBBLE = { x: 368, y: 204, w: 236, h: 62 };
-export const ALERT_BUBBLE = { x: 500, y: 296, w: 252, h: 120 };
+export const BUBBLE = { x: 368, y: 204 + FLOOR_DY, w: 236, h: 62 };
+export const ALERT_BUBBLE = { x: 500, y: 296 + FLOOR_DY, w: 252, h: 120 };
 const HEAD_Y = -194;
 
 type Props = {
@@ -52,7 +61,12 @@ type Props = {
   target: boolean;
   screenOn: boolean;
   leverDown: boolean;
+  viewW: number;
 };
+
+const SCREEN_Y = -100;
+const CONVERTER_SHIFT: CSSProperties = { transform: "translateX(calc(var(--mx-shift) * 1px))" };
+const MONITOR_SHIFT_STYLE: CSSProperties = { transform: "translateX(calc(var(--d) * 1px))" };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -75,9 +89,8 @@ function Stack({ count }: { count: number }) {
   );
 }
 
-const GLASS = { x0: 162, x1: 1224, y0: -30, y1: 426 };
-const FRAME = { x0: GLASS.x0 - 12, x1: GLASS.x1 + 12 };
-const MID = (GLASS.x0 + GLASS.x1) / 2;
+const TOWER_PERIOD = 1058;
+const W_MAX = 2200;
 const TOWERS: [number, number, number][] = [
   [170, 70, 230],
   [244, 52, 160],
@@ -98,23 +111,71 @@ const TOWERS: [number, number, number][] = [
   [1166, 62, 254],
 ];
 
-const folds = (from: number, to: number, y: number) => {
+const ALL_TOWERS: [number, number, number][] = [];
+for (let shift = 0; TOWERS[0][0] + shift < W_MAX - 116; shift += TOWER_PERIOD) {
+  for (const [x, w, h] of TOWERS) if (x + shift < W_MAX - 116) ALL_TOWERS.push([x + shift, w, h]);
+}
+
+const GLASS = { x0: 162, y0: -30, y1: 426 + FLOOR_DY };
+const FRAME_X0 = GLASS.x0 - 12;
+const FRAME_X1 = 1236;
+const CURTAIN_BOTTOM = 436 + FLOOR_DY;
+const CURTAIN_SAG = 428 + FLOOR_DY;
+const FOLD_Y = 430 + FLOOR_DY;
+const FOLD_LIMIT = 1700;
+
+const folds = (from: number) => {
   const xs: number[] = [];
-  for (let x = from; x < to; x += 66) xs.push(x);
-  return xs.map((x, i) => `M${x} -44V${y + (i % 3)}`).join("");
+  for (let x = from; x < FOLD_LIMIT; x += 66) xs.push(x);
+  return xs.map((x, i) => `M${x} -44V${FOLD_Y + (i % 3)}`).join("");
 };
+
+const LEFT_FOLDS = folds(FRAME_X0 + 60);
+const RIGHT_FOLDS = folds(743);
+
+const wide = (base: number): CSSProperties => ({ width: `calc((${base} + var(--d)) * 1px)` });
+const shifted = (expr: string): CSSProperties => ({ transform: `translateX(calc(${expr} * 1px))` });
+const stretched = (x: number, base: number): CSSProperties => ({
+  transformOrigin: `${x}px 0`,
+  transform: `scaleX(calc((${base} + var(--d) / 2) / ${base}))`,
+});
+
+function Curtain({ side }: { side: "l" | "r" }) {
+  const left = side === "l";
+  const x0 = left ? FRAME_X0 : 701;
+  const x1 = left ? 685 : FRAME_X1;
+  const ctrl = left ? 421.5 : 964.5;
+  const bodyStyle: CSSProperties = left
+    ? stretched(x0, 535)
+    : { transformOrigin: `${x0}px 0`, transform: `translateX(calc(var(--d) / 2 * 1px)) scaleX(calc((535 + var(--d) / 2) / 535))` };
+  return (
+    <g className={`curtain curtain--${side}`}>
+      <g style={bodyStyle}>
+        <path className="curtain__body" d={`M${x0} -46H${x1}V${CURTAIN_BOTTOM}Q${ctrl} ${CURTAIN_SAG} ${x0} ${CURTAIN_BOTTOM}Z`} />
+        <path className="s-nf" d={`M${x0} -46H${x1}M${x1} ${CURTAIN_BOTTOM}Q${ctrl} ${CURTAIN_SAG} ${x0} ${CURTAIN_BOTTOM}`} />
+      </g>
+      <path className="s-nf" d={`M${x0} -46V${CURTAIN_BOTTOM}`} style={left ? undefined : shifted("var(--d) / 2")} />
+      <path className="s-nf" d={`M${x1} -46V${CURTAIN_BOTTOM}`} style={shifted(left ? "var(--d) / 2" : "var(--d)")} />
+      <g style={left ? undefined : shifted("var(--d) / 2")}>
+        <g clipPath={`url(#fold-clip-${side})`}>
+          <path className="s-in s-nf" d={left ? LEFT_FOLDS : RIGHT_FOLDS} />
+        </g>
+      </g>
+    </g>
+  );
+}
 
 function Window() {
   return (
     <g className="window">
-      <rect x={FRAME.x0} y="-42" width={FRAME.x1 - FRAME.x0} height="480" rx="6" />
+      <rect x={FRAME_X0} y="-42" height={480 + FLOOR_DY} rx="6" style={wide(1086)} />
       <g clipPath="url(#window-glass)">
-        <rect className="window__sky" x={GLASS.x0} y={GLASS.y0} width={GLASS.x1 - GLASS.x0} height={GLASS.y1 - GLASS.y0} />
+        <rect className="window__sky" x={GLASS.x0} y={GLASS.y0} height={GLASS.y1 - GLASS.y0} style={wide(1062)} />
         <g className="window__sun">
           <circle cx="648" cy="30" r="18" />
           <path className="s-nf" d="M648 2v-7M648 58v7M620 30h-7M676 30h7M628 10l-5-5M668 50l5 5M628 50l-5 5M668 10l5-5" />
         </g>
-        {TOWERS.map(([x, w, h], i) => (
+        {ALL_TOWERS.map(([x, w, h], i) => (
           <g key={x}>
             <rect className="window__tower" x={x} y={GLASS.y1 - h} width={w} height={h + 4} rx="2" />
             {Array.from({ length: Math.floor((h - 24) / 26) }, (_, r) => (
@@ -135,25 +196,30 @@ function Window() {
           </g>
         ))}
       </g>
-      <path className="s-in s-nf" d={`M${GLASS.x0} ${GLASS.y0}H${GLASS.x1}V${GLASS.y1}H${GLASS.x0}ZM516 ${GLASS.y0}V${GLASS.y1}M870 ${GLASS.y0}V${GLASS.y1}M${GLASS.x0} 196H${GLASS.x1}`} />
-      <rect x={FRAME.x0 - 10} y="434" width={FRAME.x1 - FRAME.x0} height="10" rx="3" />
-      <path className="s-nf window__rod" d={`M${FRAME.x0 - 14} -50H${FRAME.x1 + 14}`} />
-      <circle cx={FRAME.x0 - 14} cy="-50" r="5" />
-      <circle cx={FRAME.x1 + 14} cy="-50" r="5" />
-      <g className="curtain curtain--l">
-        <path d={`M${FRAME.x0} -46H${MID - 8}V436Q${(FRAME.x0 + MID) / 2} 428 ${FRAME.x0} 436Z`} />
-        <path className="s-in s-nf" d={folds(FRAME.x0 + 60, MID - 30, 430)} />
-      </g>
-      <g className="curtain curtain--r">
-        <path d={`M${MID + 8} -46H${FRAME.x1}V436Q${(MID + FRAME.x1) / 2} 428 ${MID + 8} 436Z`} />
-        <path className="s-in s-nf" d={folds(MID + 50, FRAME.x1 - 30, 430)} />
-      </g>
+      <rect className="s-in s-nf" x={GLASS.x0} y={GLASS.y0} height={GLASS.y1 - GLASS.y0} style={wide(1062)} />
+      <path className="s-in s-nf" d={`M516 ${GLASS.y0}V${GLASS.y1}`} style={shifted("var(--d) / 3")} />
+      <path className="s-in s-nf" d={`M870 ${GLASS.y0}V${GLASS.y1}`} style={shifted("var(--d) * 2 / 3")} />
+      <path
+        className="s-in s-nf"
+        d="M162 196H1224"
+        style={{ transformOrigin: "162px 0", transform: "scaleX(calc((1062 + var(--d)) / 1062))" }}
+      />
+      <rect x={FRAME_X0 - 10} y={434 + FLOOR_DY} height="10" rx="3" style={wide(1086)} />
+      <path
+        className="s-nf window__rod"
+        d="M136 -50H1250"
+        style={{ transformOrigin: "136px 0", transform: "scaleX(calc((1114 + var(--d)) / 1114))" }}
+      />
+      <circle cx={FRAME_X0 - 14} cy="-50" r="5" />
+      <circle cx={FRAME_X1 + 14} cy="-50" r="5" style={shifted("var(--d)")} />
+      <Curtain side="l" />
+      <Curtain side="r" />
     </g>
   );
 }
 
-export function gazeVars(spot: Spot, gaze: readonly [number, number] | null) {
-  const [x, y] = SPOTS[spot];
+export function gazeVars(spots: Layout["spots"], spot: Spot, gaze: readonly [number, number] | null) {
+  const [x, y] = spots[spot];
   if (!gaze) return { gx: 0, gy: 0, hr: 0 };
   const dx = gaze[0] - x;
   const dy = gaze[1] - (y + HEAD_Y);
@@ -164,10 +230,11 @@ export function gazeVars(spot: Spot, gaze: readonly [number, number] | null) {
   };
 }
 
-export function OfficeScene({ onTeddy, ...p }: Props) {
-  const [x, y] = SPOTS[p.spot];
+export function OfficeScene({ onTeddy, viewW, ...p }: Props) {
+  const { spots } = layout(viewW);
+  const [x, y] = spots[p.spot];
   const [armL, armR] = ARMS[p.pose];
-  const { gx, gy, hr } = gazeVars(p.spot, p.gaze);
+  const { gx, gy, hr } = gazeVars(spots, p.spot, p.gaze);
   const teddyStyle = {
     transform: `translate(${x}px, ${y}px)`,
     transitionDuration: `${p.moveMs}ms`,
@@ -180,13 +247,17 @@ export function OfficeScene({ onTeddy, ...p }: Props) {
 
   return (
     <>
-      <path className="s-in s-nf" d={`M0 -150H${VIEW_W}M0 -142H${VIEW_W}`} />
-      <path className="s-in s-nf" d={`M0 455H${VIEW_W}M0 463H${VIEW_W}`} />
-      <path className="s-lo s-nf" d={`M0 528H${VIEW_W}M0 590H${VIEW_W}`} />
+      <g style={{ transformOrigin: "0 0", transform: "scaleX(calc(var(--view-w) / 1340))" }}>
+        <path className="s-in s-nf" d="M0 -150H1340M0 -142H1340" />
+        <g transform={`translate(0 ${FLOOR_DY})`}>
+          <path className="s-in s-nf" d="M0 455H1340M0 463H1340" />
+          <path className="s-lo s-nf" d="M0 528H1340M0 590H1340" />
+        </g>
+      </g>
 
       <Window />
 
-      <g className="lamp" transform="translate(52 0)">
+      <g className="lamp" transform="translate(97 0)">
         <circle className="lamp__halo" cx="690" cy="78" r="120" />
         <path className="s-in s-nf" d="M690 -142V26" />
         <rect x="682" y="24" width="16" height="16" rx="3" />
@@ -201,9 +272,10 @@ export function OfficeScene({ onTeddy, ...p }: Props) {
         <rect className="s-in" x={SIGN.x} y={SIGN.y} width={SIGN.w} height={SIGN.h} rx="4" />
       </g>
 
-      <g className="machine" transform={`translate(${DX} 0)`}>
+      <g style={CONVERTER_SHIFT}>
+      <g className="machine" transform={`translate(140 ${FLOOR_DY})`}>
         <g key={p.shakeKey} className={p.shakeKey ? "machine__body is-shaking" : "machine__body"}>
-          <rect x="992" y="200" width="16" height="84" rx="4" />
+          <rect x="992" y={200 - FLOOR_DY} width="16" height={84 + FLOOR_DY} rx="4" />
           <path d="M800 300L1040 300L1092 270L852 270Z" />
           <path d="M1040 300L1092 270L1092 460L1040 490Z" />
           <path className="s-in" d="M1058 318L1076 308M1058 330L1076 320M1058 342L1076 332" />
@@ -223,9 +295,20 @@ export function OfficeScene({ onTeddy, ...p }: Props) {
           </g>
           <circle r="10" />
         </g>
-        <g className={p.screenOn ? "monitor is-on" : "monitor"}>
-          <rect x="640" y="-112" width="550" height="338" rx="16" />
-          <rect className="monitor__glass" x={SCREEN.x - DX} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} rx="8" />
+      </g>
+      </g>
+      <g style={MONITOR_SHIFT_STYLE}>
+        <g className="machine" transform="translate(140 0)">
+          <g className={p.screenOn ? "monitor is-on" : "monitor"}>
+            <rect y="-112" height="338" rx="16" style={{ x: "calc((640 - var(--grow)) * 1px)", width: "calc((550 + var(--grow)) * 1px)" }} />
+            <rect
+              className="monitor__glass"
+              y={SCREEN_Y}
+              height="314"
+              rx="8"
+              style={{ x: "calc((654 - var(--grow)) * 1px)", width: "calc((522 + var(--grow)) * 1px)" }}
+            />
+          </g>
         </g>
       </g>
 
@@ -301,7 +384,7 @@ export function OfficeScene({ onTeddy, ...p }: Props) {
         </g>
       </g>
 
-      <g className="desk">
+      <g className="desk" transform={`translate(0 ${FLOOR_DY})`}>
         <path d="M120 340L470 340L513 315L163 315Z" />
         <path d="M470 340L513 315L513 465L470 490Z" />
         <rect x="120" y="340" width="350" height="150" rx="4" />
@@ -309,7 +392,7 @@ export function OfficeScene({ onTeddy, ...p }: Props) {
         <rect
           className="s-nf desk__drop"
           x={DESK_PANEL.x}
-          y={DESK_PANEL.y}
+          y={DESK_PANEL.y - FLOOR_DY}
           width={DESK_PANEL.w}
           height={DESK_PANEL.h}
           rx="6"
@@ -342,18 +425,22 @@ export function OfficeScene({ onTeddy, ...p }: Props) {
         </g>
       </g>
 
-      <g key={p.flightKey} transform={`translate(${DX} 0)`} clipPath="url(#hopper-mouth)">
-        {Array.from({ length: p.flying }, (_, i) => (
-          <g key={i} transform={`translate(${696 + (p.flying - 1 - i) * 6} ${242 - (p.flying - 1 - i) * 5})`}>
-            <g className="flight" style={{ "--i": i } as CSSProperties}>
-              <Sheet />
+      <g key={p.flightKey} style={CONVERTER_SHIFT}>
+        <g transform={`translate(140 ${FLOOR_DY})`} clipPath="url(#hopper-mouth)">
+          {Array.from({ length: p.flying }, (_, i) => (
+            <g key={i} transform={`translate(${696 + (p.flying - 1 - i) * 6} ${242 - (p.flying - 1 - i) * 5})`}>
+              <g className="flight" style={{ "--i": i } as CSSProperties}>
+                <Sheet />
+              </g>
             </g>
-          </g>
-        ))}
+          ))}
+        </g>
       </g>
-      <g className="machine" transform={`translate(${DX} 0)`}>
-        <path d="M816 256L916 256L898 296L834 296Z" />
-        <path d="M916 256L942 241L924 281L898 296Z" />
+      <g style={CONVERTER_SHIFT}>
+        <g className="machine" transform={`translate(140 ${FLOOR_DY})`}>
+          <path d="M816 256L916 256L898 296L834 296Z" />
+          <path d="M916 256L942 241L924 281L898 296Z" />
+        </g>
       </g>
       <defs>
         <radialGradient id="bulb-glow">
@@ -362,7 +449,13 @@ export function OfficeScene({ onTeddy, ...p }: Props) {
           <stop className="lamp__stop" offset="1" stopOpacity="0" />
         </radialGradient>
         <clipPath id="window-glass">
-          <rect x={GLASS.x0} y={GLASS.y0} width={GLASS.x1 - GLASS.x0} height={GLASS.y1 - GLASS.y0} />
+          <rect x={GLASS.x0} y={GLASS.y0} height={GLASS.y1 - GLASS.y0} style={wide(1062)} />
+        </clipPath>
+        <clipPath id="fold-clip-l">
+          <rect x="0" y="-100" height="900" style={{ width: "calc((664 + var(--d) / 2) * 1px)" }} />
+        </clipPath>
+        <clipPath id="fold-clip-r">
+          <rect x="0" y="-100" height="900" style={{ width: "calc((1207 + var(--d) / 2) * 1px)" }} />
         </clipPath>
         <clipPath id="hopper-mouth">
           <path clipRule="evenodd" d="M-200 -100H1400V600H-200ZM816 256L916 256L942 241L942 520L816 520Z" />

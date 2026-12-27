@@ -19,10 +19,11 @@
   display: grid;
   align-content: safe center;
   gap: var(--space-xl);
-  padding-block: var(--hero-pad);
+  padding-top: var(--hero-pad);
+  padding-bottom: calc(var(--hero-pad) - 50px);
 }
 .sign {
-  --u: calc(100cqi / 1340);
+  --u: calc(100cqi / var(--view-w));
   position: absolute;
   left: var(--sx);
   top: var(--sy);
@@ -122,11 +123,12 @@
   bottom: var(--space-lg);
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
-  min-height: 44px;
-  padding: 0 var(--space-md);
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border: 1.5px solid var(--color-line);
-  border-radius: var(--radius-pill);
+  border-radius: 50%;
   background: var(--color-surface);
   color: var(--color-ink);
   font-size: var(--text-sm);
@@ -305,18 +307,21 @@
 }
 
 .scene {
+  --h: max(calc(100dvh - 2 * var(--hero-pad) + 50px), calc(896px * 837 / 1340));
+  --view-w: max(1340, calc(1340 * tan(atan2(calc(100cqi * 837), calc(var(--h) * 1340)))));
+  --d: calc(var(--view-w) - 1340);
+  --grow: max(0, calc(var(--d) - 268));
+  --mx-shift: calc(var(--d) - var(--grow) / 2);
   position: relative;
   container-type: inline-size;
-  width: min(
-    100%,
-    max(56rem, calc((100dvh - 2 * var(--hero-pad)) * 1340 / 820))
-  );
+  width: min(100%, max(56rem, calc(var(--h) * var(--view-w) / 837)));
   margin-inline: auto;
 }
 .scene > svg {
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: calc(var(--view-w) / 837);
   overflow: visible;
 }
 .scene svg :where(path, rect, circle, ellipse) {
@@ -481,8 +486,9 @@
 .scene svg .window__sun :where(circle, path) {
   stroke: var(--color-accent);
 }
-.scene svg .curtain path:first-child {
+.scene svg .curtain__body {
   fill: var(--color-curtain);
+  stroke: none;
 }
 .window__sun {
   transition: opacity var(--dur-long) var(--ease-out);
@@ -501,20 +507,22 @@
 }
 :root[data-mode="dark"] .scene svg .lamp__halo {
   opacity: 1;
+  animation: lamp-halo-flicker 6s linear infinite;
 }
 :root[data-mode="dark"] .scene svg .lamp__bulb {
   fill: var(--color-accent);
+  animation: lamp-bulb-flicker 6s linear infinite;
 }
 .curtain {
-  transform-box: fill-box;
+  transform-box: view-box;
   transform: scaleX(0.14);
   transition: transform 900ms var(--ease-in-out);
 }
 .curtain--l {
-  transform-origin: left center;
+  transform-origin: 150px 0;
 }
 .curtain--r {
-  transform-origin: right center;
+  transform-origin: calc((var(--view-w) - 104) * 1px) 0;
 }
 :root[data-mode="dark"] .curtain {
   transform: none;
@@ -534,9 +542,11 @@
   }
   :root:not([data-mode="light"]) .scene svg .lamp__halo {
     opacity: 1;
+    animation: lamp-halo-flicker 6s linear infinite;
   }
   :root:not([data-mode="light"]) .scene svg .lamp__bulb {
     fill: var(--color-accent);
+    animation: lamp-bulb-flicker 6s linear infinite;
   }
   :root:not([data-mode="light"]) .scene svg .window__pane.is-lit {
     fill: var(--color-accent);
@@ -572,7 +582,7 @@
 }
 
 .desk-front {
-  --u: calc(100cqi / 1340);
+  --u: calc(100cqi / var(--view-w));
   position: absolute;
   left: var(--dx);
   top: var(--dy);
@@ -681,7 +691,7 @@
 }
 
 .bubble {
-  --u: calc(100cqi / 1340);
+  --u: calc(100cqi / var(--view-w));
   position: absolute;
   left: var(--bx);
   top: var(--by);
@@ -915,6 +925,7 @@
 }
 .row__text {
   min-width: 0;
+  letter-spacing: 0.7px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -949,6 +960,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+}
+.btn__count {
+  display: none;
 }
 .panel__foot {
   display: flex;
@@ -1259,6 +1273,68 @@
     transform: translateY(6px);
   }
 }
+@keyframes lamp-halo-flicker {
+  0%,
+  83%,
+  100% {
+    opacity: 1;
+  }
+  84% {
+    opacity: 0.25;
+  }
+  86% {
+    opacity: 0.9;
+  }
+  88% {
+    opacity: 0.1;
+  }
+  90% {
+    opacity: 0.7;
+  }
+  91.5% {
+    opacity: 0.2;
+  }
+  94% {
+    opacity: 1;
+  }
+  95.5% {
+    opacity: 0.45;
+  }
+  97% {
+    opacity: 1;
+  }
+}
+@keyframes lamp-bulb-flicker {
+  0%,
+  83%,
+  100% {
+    opacity: 1;
+  }
+  84% {
+    opacity: 0.6;
+  }
+  86% {
+    opacity: 0.95;
+  }
+  88% {
+    opacity: 0.5;
+  }
+  90% {
+    opacity: 0.85;
+  }
+  91.5% {
+    opacity: 0.55;
+  }
+  94% {
+    opacity: 1;
+  }
+  95.5% {
+    opacity: 0.7;
+  }
+  97% {
+    opacity: 1;
+  }
+}
 
 @container (max-width: 880px) {
   .wall-sign {
@@ -1320,6 +1396,7 @@
 }
 @media (max-width: 60rem) {
   .scene {
+    --view-w: 1340;
     width: 100%;
   }
   .hero {
@@ -1358,6 +1435,80 @@
   }
   .row .select__trigger {
     min-width: 4.5rem;
+  }
+}
+@media (max-width: 20rem) {
+  .row {
+    column-gap: calc(var(--space-2xs) + 1px);
+  }
+  .panel {
+    padding-inline: calc(var(--space-md) - 2px);
+  }
+  .panel__list {
+    gap: 10px;
+  }
+  .panel__count,
+  .btn__label--swap {
+    display: none;
+  }
+  .btn__count {
+    display: inline;
+  }
+  .panel__act {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+  .panel__act .btn {
+    white-space: normal;
+    line-height: 1.2;
+    text-align: center;
+  }
+  .row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    row-gap: var(--space-3xs);
+  }
+  .row--shared {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .row > span:empty {
+    display: none;
+  }
+  .row .ext-tag {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+    margin-right: var(--space-2xs);
+  }
+  .row__name {
+    grid-column: 2 / -2;
+    grid-row: 1;
+  }
+  .row .row__size {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    justify-content: flex-start;
+    text-align: left;
+    white-space: normal;
+  }
+  .row .select,
+  .row .row__none {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .row .row__remove {
+    grid-column: -2;
+    grid-row: 1 / span 2;
+    width: 32px;
+    height: 32px;
+    background: color-mix(in oklab, var(--color-ink) 10%, transparent);
+  }
+  .row .row__remove::before {
+    inset: -6px;
+  }
+  .row__error {
+    grid-row: 3;
+    margin-top: 0;
   }
 }
 .row__size {
@@ -1451,7 +1602,9 @@
   .toast {
     animation: none;
   }
-  .row__spin {
-    animation: none;
+  .row__spin,
+  .lamp__halo,
+  .lamp__bulb {
+    animation: none !important;
   }
 }
