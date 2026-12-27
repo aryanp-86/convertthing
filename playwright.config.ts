@@ -21,7 +21,7 @@ export default defineConfig({
     { name: "firefox", testMatch: "document-conversion.spec.ts", use: { ...devices["Desktop Firefox"] } },
     {
       name: "webkit",
-      testMatch: "document-conversion.spec.ts",
+      testMatch: ["document-conversion.spec.ts", "layout.spec.ts"],
       use: { ...devices["Desktop Safari"], baseURL: `https://localhost:${TLS_PORT}`, ignoreHTTPSErrors: true },
     },
   ],
