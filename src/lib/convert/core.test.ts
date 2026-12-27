@@ -87,6 +87,44 @@ describe("convertImage rules", () => {
     expect(frames(convertImage(gif3(), "gif", "tiff").bytes, "tiff")).toBe(3);
   });
 
+  const pdfField = (pdf: Uint8Array, key: string): string | undefined => {
+    const text = new TextDecoder("latin1").decode(pdf);
+    const hex = text.match(new RegExp(`/${key}\\s*<([0-9A-Fa-f]+)>`))?.[1];
+    if (hex) {
+      const bytes = hex.match(/../g)!.map((b) => parseInt(b, 16));
+      return new TextDecoder("utf-16be").decode(new Uint8Array(bytes.slice(2)));
+    }
+    return text.match(new RegExp(`/${key}\\s*\\(([^)]*)\\)`))?.[1];
+  };
+  const pdfMetadata = (pdf: Uint8Array) => ["Title", "Author", "Producer"].map((k) => pdfField(pdf, k) ?? "").join("|");
+  const rawLatin1 = (pdf: Uint8Array) => new TextDecoder("latin1").decode(pdf);
+
+  it("writes the title, author and producer into pdf metadata without magick names", () => {
+    const pdf = convertImage(make("png"), "png", "pdf", { title: "photo" }).bytes;
+    expect(pdfField(pdf, "Title")).toBe("photo");
+    expect(pdfField(pdf, "Author")).toBe("convertthing");
+    expect(pdfField(pdf, "Producer")).toBe("convertthing");
+    expect(pdfMetadata(pdf)).not.toMatch(/magick/i);
+    expect(rawLatin1(pdf)).not.toMatch(/magick/i);
+  });
+
+  it("round-trips a unicode pdf title", () => {
+    const pdf = convertImage(make("png"), "png", "pdf", { title: "फोटो (1)" }).bytes;
+    expect(pdfField(pdf, "Title")).toBe("फोटो (1)");
+  });
+
+  it("sets the pdf title for multi-frame input", () => {
+    const pdf = convertImage(gif3(), "gif", "pdf", { title: "anim" }).bytes;
+    expect(pdfField(pdf, "Title")).toBe("anim");
+  });
+
+  it("leaves no magick name in pdf metadata when no title is given", () => {
+    const pdf = convertImage(make("png"), "png", "pdf").bytes;
+    expect(pdfMetadata(pdf)).not.toMatch(/magick/i);
+    expect(rawLatin1(pdf)).not.toMatch(/magick/i);
+    expect(pdf.some((_, i) => i + 10 < pdf.length && [0x6d, 0, 0x61, 0, 0x67].every((b, k) => pdf[i + k] === b))).toBe(false);
+  });
+
   it("caps ico at 256 without upscaling", () => {
     const wide = convertImage(make("png", 600, 300), "png", "ico").bytes;
     const [w, h] = ImageMagick.read(wide, new MagickReadSettings({ format: MagickFormat.Ico }), (i) => [i.width, i.height]);

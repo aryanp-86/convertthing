@@ -18,7 +18,7 @@ export type ConvertErrorCode = "unreadable" | "too_large" | "unsupported" | "fai
 
 export type WorkerRequest =
   | { type: "init" }
-  | { type: "convert"; id: number; bytes: ArrayBuffer; from: ImageFormat; to: TargetFormat; maxTotalPixels: number; lowMemory: boolean }
+  | { type: "convert"; id: number; bytes: ArrayBuffer; from: ImageFormat; to: TargetFormat; maxTotalPixels: number; lowMemory: boolean; title?: string }
   | GifFramesRequest;
 
 export type WorkerResponse =

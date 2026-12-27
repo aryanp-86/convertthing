@@ -81,7 +81,8 @@ async function pump() {
     if (current?.job !== job) return;
     const lowMemory = typeof navigator !== "undefined" && ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
     const maxTotalPixels = lowMemory ? LOW_MEMORY_MAX_PIXELS : DEFAULT_MAX_PIXELS;
-    const request: WorkerRequest = { type: "convert", id: job.id, bytes, from: job.from!, to: job.to!, maxTotalPixels, lowMemory };
+    const title = job.file instanceof File ? job.file.name.replace(/\.[^.]*$/, "") : undefined;
+    const request: WorkerRequest = { type: "convert", id: job.id, bytes, from: job.from!, to: job.to!, maxTotalPixels, lowMemory, title };
     spawn().postMessage(request, [bytes]);
   } catch {
     crash("Couldn't read the file");

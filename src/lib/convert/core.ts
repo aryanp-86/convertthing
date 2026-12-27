@@ -81,8 +81,15 @@ function toConvertError(error: unknown): ConvertError {
   return new ConvertError("failed", "Conversion failed");
 }
 
-function prepare(image: IMagickImage, to: TargetFormat) {
+const PDF_AUTHOR = "convertthing";
+
+function prepare(image: IMagickImage, to: TargetFormat, title = "") {
   image.autoOrient();
+  if (to === "pdf") {
+    image.settings.setDefine(MagickFormat.Pdf, "title", title);
+    image.settings.setDefine(MagickFormat.Pdf, "author", PDF_AUTHOR);
+    image.settings.setDefine(MagickFormat.Pdf, "producer", PDF_AUTHOR);
+  }
   if (to === "jpg") {
     image.backgroundColor = MagickColors.White;
     image.alpha(AlphaAction.Remove);
@@ -114,7 +121,7 @@ export function convertImage(
   input: Uint8Array,
   from: ImageFormat,
   to: TargetFormat,
-  options: { maxTotalPixels?: number } = {},
+  options: { maxTotalPixels?: number; title?: string } = {},
 ): { bytes: Uint8Array; mime: string } {
   const target = WRITE[to];
   try {
@@ -125,14 +132,14 @@ export function convertImage(
     if (MULTI.has(to)) {
       return ImageMagick.readCollection(input, settings, (images) => {
         if (images.length > 1 && (to === "gif" || to === "webp")) images.coalesce();
-        for (const image of images) prepare(image, to);
+        for (const image of images) prepare(image, to, options.title);
         return images.write(target.format, (data) => ({ bytes: data.slice(), mime: target.mime }));
       });
     }
     settings.frameIndex = 0;
     settings.frameCount = 1;
     return ImageMagick.read(input, settings, (image) => {
-      prepare(image, to);
+      prepare(image, to, options.title);
       return image.write(target.format, (data) => ({ bytes: data.slice(), mime: target.mime }));
     });
   } catch (error) {
