@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ImageMagick, initializeImageMagick, MagickColors, MagickFormat } from "@imagemagick/magick-wasm";
-import { sniffDocument, sniffImage } from "./sniff";
+import { sniffData, sniffDocument, sniffImage } from "./sniff";
 import { fixture } from "./test-support";
 import { readZipDirectory } from "./zip";
 
@@ -110,5 +110,29 @@ describe("sniffDocument", () => {
   });
   it("does not trust a pdf name on png bytes", () => {
     expect(sniff(fixture("sample.png"), "pdf")).toBeNull();
+  });
+});
+
+describe("sniffData", () => {
+  it("detects json, yaml and csv by extension", () => {
+    expect(sniffData(enc("{}"), "json", "")).toBe("json");
+    expect(sniffData(enc("a: 1"), "yaml", "")).toBe("yaml");
+    expect(sniffData(enc("a: 1"), "YML", "")).toBe("yaml");
+    expect(sniffData(enc("a,b"), "csv", "")).toBe("csv");
+  });
+  it("detects by mime when there is no extension", () => {
+    expect(sniffData(enc("{}"), "", "application/json")).toBe("json");
+    expect(sniffData(enc("a: 1"), "", "text/yaml")).toBe("yaml");
+    expect(sniffData(enc("a,b"), "", "text/csv; charset=utf-8")).toBe("csv");
+    expect(sniffData(enc("a,b"), "", "application/octet-stream")).toBeNull();
+  });
+  it("ignores other extensions and binary content", () => {
+    expect(sniffData(enc("<a/>"), "xml", "")).toBeNull();
+    expect(sniffData(enc("a\tb"), "tsv", "")).toBeNull();
+    expect(sniffData(new Uint8Array([123, 0, 125]), "json", "")).toBeNull();
+    expect(sniffData(new Uint8Array([0xff, 0xfe, 0x41]), "csv", "")).toBeNull();
+  });
+  it("accepts a BOM", () => {
+    expect(sniffData(new Uint8Array([0xef, 0xbb, 0xbf, ...enc("a,b")]), "csv", "")).toBe("csv");
   });
 });

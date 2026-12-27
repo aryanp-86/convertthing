@@ -2,14 +2,14 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
-type Props = { value: string; options: string[]; onChange: (v: string) => void; label: string; disabled?: boolean };
+type Props = { value: string; options: string[]; onChange: (v: string) => void; label: string; disabled?: boolean; display?: (option: string) => string };
 
 const GAP = 8;
 const EDGE = 8;
 const PAGE = 5;
 const TYPE_MS = 500;
 
-export function FormatSelect({ value, options, onChange, label, disabled }: Props) {
+export function FormatSelect({ value, options, onChange, label, disabled, display = (option) => option }: Props) {
   const listId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -101,7 +101,7 @@ export function FormatSelect({ value, options, onChange, label, disabled }: Prop
     window.clearTimeout(state.timer);
     state.text += char.toLowerCase();
     state.timer = window.setTimeout(() => (state.text = ""), TYPE_MS);
-    const hit = options.findIndex((o) => o.toLowerCase().startsWith(state.text));
+    const hit = options.findIndex((o) => display(o).toLowerCase().startsWith(state.text));
     if (hit < 0) return;
     if (open) setActive(hit);
     else choose(hit);
@@ -172,7 +172,7 @@ export function FormatSelect({ value, options, onChange, label, disabled }: Prop
         onKeyDown={onKeyDown}
         onBlur={close}
       >
-        <span>{value}</span>
+        <span>{display(value)}</span>
         <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1 1l4 4 4-4" />
         </svg>
@@ -199,7 +199,7 @@ export function FormatSelect({ value, options, onChange, label, disabled }: Prop
               close();
             }}
           >
-            {option}
+            {display(option)}
             {option === value && (
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                 <path d="M2.5 7.5l3 3 6-7" />

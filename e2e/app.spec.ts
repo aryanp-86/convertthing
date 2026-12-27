@@ -47,7 +47,7 @@ test.describe("front desk", () => {
     await addFiles(page, "sample.png");
     await page.getByRole("combobox", { name: "Convert all files to" }).click();
     const options = await page.getByRole("option").allTextContents();
-    expect(options).toEqual(["jpg", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"]);
+    expect(options).toEqual(["jpg", "webp", "avif", "gif", "bmp", "tiff", "ico", "svg (traced)", "svg (embedded)", "pdf"]);
   });
 
   test("selects a format with the keyboard", async ({ page }) => {

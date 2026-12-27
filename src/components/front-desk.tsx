@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { convertDataFile } from "@/lib/convert/data-engine";
+import { DATA_TARGETS, sharedDataTargets, type DataFormat } from "@/lib/convert/data-plan";
 import { DOC_TARGETS, sharedDocTargets, type DocFormat, type DocTarget } from "@/lib/convert/document-plan";
 import { convertDocument } from "@/lib/convert/document-engine";
 import { convert, preload } from "@/lib/convert/engine";
@@ -10,9 +12,9 @@ import { probeMedia } from "@/lib/convert/media-probe";
 import { mapPool } from "@/lib/convert/pool";
 import { buildDownload, outputBytes, outputName, saveBlob, type Output } from "@/lib/convert/package";
 import type { ConvertError, ImageFormat, TargetFormat } from "@/lib/convert/protocol";
-import { sniffDocument, sniffImage } from "@/lib/convert/sniff";
+import { isDataExtension, sniffData, sniffDocument, sniffImage } from "@/lib/convert/sniff";
 import { readZipDirectory } from "@/lib/convert/zip";
-import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetsFor, type FileKind } from "@/lib/formats";
+import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetExt, targetLabel, targetsFor, type FileKind } from "@/lib/formats";
 import { exception, log, now, sessionId, track } from "@/lib/analytics";
 import { FormatSelect } from "./format-select";
 import { ALERT_BUBBLE, BASE_W, BUBBLE, DESK_PANEL, FLOOR_DY, gazeVars, layout, OfficeScene, SIGN, type Pose, type Spot } from "./office-scene";
@@ -23,7 +25,7 @@ type Item = {
   file: File;
   ext: string;
   kind: FileKind;
-  source: ImageFormat | MediaFormat | DocFormat | null;
+  source: ImageFormat | MediaFormat | DocFormat | DataFormat | null;
   media?: MediaSourceInfo;
   targets: string[];
   target: string;
@@ -46,10 +48,14 @@ const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes("Files
 const plural = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 const noun = (kind: FileKind, n: number) => `${n} ${KIND_NOUN[kind][n === 1 ? 0 : 1]}`;
 
+const DUMMY_TRACE_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+const noticeTraceId = () => sessionId() ?? (process.env.NODE_ENV !== "production" ? DUMMY_TRACE_ID : undefined);
+
 const SNIFF_BYTES = 4096;
 const BAD_IMAGE = "Not a readable image";
 const BAD_MEDIA = "Not a readable media file";
 const BAD_DOC = "Not a readable document";
+const BAD_DATA = "Not a readable data file";
 const ZIP_TAIL = 256 * 1024;
 const DOC_EXTENSIONS = new Set(["pdf", "docx", "txt", "md", "markdown", "html", "htm"]);
 
@@ -72,6 +78,12 @@ async function buildItem(file: File, id: string): Promise<Item> {
     const targets = DOC_TARGETS[doc];
     return { ...base, ext: doc, kind: "document", source: doc, targets, target: targets[0] };
   }
+  const data = sniffData(head, ext, file.type);
+  if (data) {
+    const targets = DATA_TARGETS[data];
+    return { ...base, ext: data, kind: "data", source: data, targets, target: targets[0] };
+  }
+  if (isDataExtension(ext)) return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_DATA };
   if (DOC_EXTENSIONS.has(ext)) return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_DOC };
   if (LEGACY_MEDIA_EXTENSIONS.has(ext)) return { ...base, kind, targets: [], target: "" };
   const probed = await probeMedia(file);
@@ -85,9 +97,21 @@ async function buildItem(file: File, id: string): Promise<Item> {
   return { ...base, kind, targets: [], target: "" };
 }
 
-const isBad = (i: Item) => i.status === "failed" && (i.error === BAD_IMAGE || i.error === BAD_MEDIA || i.error === BAD_DOC) && i.source === null;
-const SUPPORTED: FileKind[] = ["image", "video", "audio", "document"];
+const isBad = (i: Item) => i.status === "failed" && (i.error === BAD_IMAGE || i.error === BAD_MEDIA || i.error === BAD_DOC || i.error === BAD_DATA) && i.source === null;
+const SUPPORTED: FileKind[] = ["image", "video", "audio", "document", "data"];
 const canRun = (i: Item) => SUPPORTED.includes(i.kind) && i.source !== null && i.targets.length > 0;
+const isComingSoon = (i: Item) => !canRun(i) && !isBad(i);
+
+async function buildAndReport(file: File, id: string): Promise<Item> {
+  const item = await buildItem(file, id);
+  if (isComingSoon(item)) {
+    const properties = { kind: item.kind, ext: item.ext, mime: file.type, input_bytes: file.size };
+    track("coming_soon_requested", properties);
+    log.info("coming soon file added", properties);
+  }
+  return item;
+}
+
 const clearRun = (i: Item): Item =>
   isBad(i) ? i : { ...i, status: "idle", error: undefined, output: undefined, progress: undefined, note: undefined };
 
@@ -98,8 +122,11 @@ function sharedKindOf(list: Item[]): FileKind | null {
 function sharedTargetsOf(list: Item[], kind: FileKind | null): string[] {
   if (!kind || !SUPPORTED.includes(kind)) return [];
   if (kind === "document") return sharedDocTargets(list.filter(canRun).map((i) => ({ source: i.source as DocFormat })));
+  if (kind === "data") return sharedDataTargets(list.filter(canRun).map((i) => ({ source: i.source as DataFormat })));
   const infos = list.filter((i) => canRun(i) && i.media).map((i) => i.media!);
-  return sharedProducible(infos, kindTargets(kind)).filter((t) => !list.every((i) => ownFormat(i.ext) === t));
+  return sharedProducible(infos, kindTargets(kind))
+    .filter((t) => !list.every((i) => ownFormat(i.ext) === t))
+    .filter((t) => t !== "svg-embed" || !list.some((i) => i.ext === "svg"));
 }
 
 const walkDistance = (w: number) => {
@@ -176,9 +203,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const [progress, setProgress] = useState({ n: 0, total: 0 });
   const [download, setDownload] = useState<Download | null>(null);
   const [failure, setFailure] = useState<{ traceId?: string } | null>(null);
-  const [heldFailure, setHeldFailure] = useState<typeof failure>(null);
   const [copied, setCopied] = useState(false);
-  const noticeHeld = failure !== null && heldFailure === failure;
 
   useLayoutEffect(() => {
     layRef.current = layout(viewW);
@@ -268,7 +293,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       }
       capNote.current = capMessage;
       pendingCount.current += accepted.length;
-      pending.current.push(mapPool(accepted, INTAKE_CONCURRENCY, (file) => buildItem(file, `f${seq.current++}`)));
+      pending.current.push(mapPool(accepted, INTAKE_CONCURRENCY, (file) => buildAndReport(file, `f${seq.current++}`)));
       setDownload(null);
       setFailure(null);
       setStatus(`${plural(accepted.length)} handed to Gon at the front desk.${capMessage ? ` ${capMessage}` : ""}`);
@@ -358,7 +383,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       }),
     );
     if (todo.some((j) => j.to === "gif")) preload();
-    setStatus(sharedKind ? `Converting ${noun(sharedKind, todo.length)} to ${sharedTarget}.` : `Converting ${plural(todo.length)}.`);
+    setStatus(sharedKind ? `Converting ${noun(sharedKind, todo.length)} to ${targetLabel(sharedTarget)}.` : `Converting ${plural(todo.length)}.`);
     let ready: Download | null = null;
     let downloadFailed = false;
     try {
@@ -381,6 +406,9 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           let note: string | undefined;
           if (item.kind === "image") {
             const blob = await convert(item.file, item.source as ImageFormat, to as TargetFormat);
+            output = { name: outputName(item.file.name, to), format: targetExt(to), blob };
+          } else if (item.kind === "data") {
+            const blob = await convertDataFile(item.file, item.source as DataFormat, to as DataFormat);
             output = { name: outputName(item.file.name, to), format: to, blob };
           } else if (item.kind === "document") {
             const result = await convertDocument(item.file, item.source as DocFormat, to as DocTarget, (progress) =>
@@ -460,7 +488,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       const summary = { converted, skipped, failed, trimmed, download_ready: Boolean(ready) };
       if (failed || downloadFailed) {
         setCopied(false);
-        setFailure({ traceId: sessionId() });
+        setFailure({ traceId: noticeTraceId() });
       }
       track("conversion_batch_finished", summary);
       log.info("conversion batch finished", summary);
@@ -474,7 +502,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       log.error("conversion run crashed", { message: error instanceof Error ? error.message : String(error), trace_id });
       exception(error, { trace_id });
       setCopied(false);
-      setFailure({ traceId: trace_id });
+      setFailure({ traceId: noticeTraceId() });
       setStatus("Something went wrong while converting. Try again.");
     } finally {
       setLeverDown(false);
@@ -512,10 +540,19 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   };
 
   useEffect(() => {
-    if (!failure || noticeHeld) return;
-    const timer = setTimeout(() => setFailure(null), 10_000);
-    return () => clearTimeout(timer);
-  }, [failure, noticeHeld]);
+    if (!failure) return;
+    const dismiss = (e: Event) => {
+      if (e instanceof KeyboardEvent && ["Tab", "Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+      if (e.target instanceof Element && e.target.closest(".bubble--alert, .toast")) return;
+      setFailure(null);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("keydown", dismiss, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("keydown", dismiss, true);
+    };
+  }, [failure]);
 
   useEffect(() => {
     const mq = matchMedia("(prefers-reduced-motion: reduce)");
@@ -572,7 +609,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   }, [deliver, trackPointer, releasePointer]);
 
   useEffect(() => {
-    if (warmed.current || !items.some((i) => canRun(i) && i.kind !== "document")) return;
+    if (warmed.current || !items.some((i) => canRun(i) && i.kind !== "document" && i.kind !== "data")) return;
     warmed.current = true;
     preload();
   }, [items]);
@@ -636,10 +673,12 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
 
   const failureBody = failure && (
     <>
-      <p className="alert__text">Looks like a converter is down.</p>
+      <p className="alert__text">Uh, oh. Something went wrong.</p>
       {failure.traceId && (
         <p className="alert__trace">
-          Trace ID: <code>{failure.traceId}</code>
+          <span className="alert__trace-id">
+            Trace ID: <code>{failure.traceId}</code>
+          </span>
           <button type="button" className="alert__copy" onClick={copyTrace}>
             {copied ? "Copied" : "Copy"}
           </button>
@@ -732,7 +771,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
         )}
 
         {failure && spot === "machine" && (
-          <div className="bubble bubble--alert" role="status" onPointerEnter={() => setHeldFailure(failure)} onPointerLeave={() => setHeldFailure(null)} onFocus={() => setHeldFailure(failure)} onBlur={() => setHeldFailure(null)}>
+          <div className="bubble bubble--alert" role="status">
             {failureBody}
           </div>
         )}
@@ -749,7 +788,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                     </span>
                     <p className={done ? "row__name row__name--done" : "row__name"} title={item.file.name}>
                       <span className="row__text">{item.file.name}</span>
-                      {done && <span className="row__note">already {sharedTarget}</span>}
+                      {done && <span className="row__note">already {targetExt(sharedTarget)}</span>}
                       {item.status === "done" && item.note && <span className="row__note">{item.note}</span>}
                     </p>
                     <span className={item.status === "failed" ? "row__size row__size--failed" : "row__size"} title={item.error}>
@@ -778,6 +817,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                           label={`Convert ${item.file.name} to`}
                           value={item.target}
                           options={item.targets}
+                          display={targetLabel}
                           disabled={lock}
                           onChange={(target) => {
                             setDownload(null);
@@ -812,6 +852,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                       label="Convert all files to"
                       value={sharedTarget}
                       options={sharedTargets}
+                      display={targetLabel}
                       disabled={lock}
                       onChange={pickShared}
                     />
@@ -836,7 +877,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       </div>
 
       {failure && (
-        <div className="toast" role="status" onPointerEnter={() => setHeldFailure(failure)} onPointerLeave={() => setHeldFailure(null)} onFocus={() => setHeldFailure(failure)} onBlur={() => setHeldFailure(null)}>
+        <div className="toast" role="status">
           {failureBody}
         </div>
       )}

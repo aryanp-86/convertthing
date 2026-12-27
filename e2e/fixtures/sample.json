@@ -1,0 +1,4 @@
+[
+  { "id": 1, "name": "Asha", "city": "Pune", "active": true },
+  { "id": 2, "name": "राम", "city": "Delhi", "active": false }
+]

@@ -1,3 +1,4 @@
+import type { DataFormat } from "./data-plan";
 import type { DocFormat, DocTarget } from "./document-plan";
 export type ImageFormat =
   | "png"
@@ -12,7 +13,9 @@ export type ImageFormat =
   | "jxl"
   | "svg";
 
-export type TargetFormat = "png" | "jpg" | "webp" | "avif" | "gif" | "bmp" | "tiff" | "ico" | "pdf";
+export type SvgTarget = "svg" | "svg-embed";
+
+export type TargetFormat = "png" | "jpg" | "webp" | "avif" | "gif" | "bmp" | "tiff" | "ico" | "pdf" | SvgTarget;
 
 export type ConvertErrorCode = "unreadable" | "too_large" | "unsupported" | "failed";
 
@@ -78,6 +81,14 @@ export type DocWorkerResponse =
   | { type: "done"; id: number; bytes: ArrayBuffer; mime: string; notes: DocNote[] }
   | { type: "pages"; id: number; pages: { bytes: ArrayBuffer; mime: string }[]; total: number; notes: DocNote[] }
   | { type: "error"; id: number; code: ConvertErrorCode; message: string; fatal?: boolean };
+
+export type DataWorkerRequest = { type: "convert"; id: number; bytes: ArrayBuffer; from: DataFormat; to: DataFormat };
+
+export type DataWorkerResponse =
+  | { type: "done"; id: number; bytes: ArrayBuffer; mime: string }
+  | { type: "error"; id: number; code: ConvertErrorCode; message: string; fatal?: boolean };
+
+export const DATA_ENGINE_CRASH_MESSAGE = "The data engine crashed. Try again.";
 
 export const DOC_ENGINE_LOAD_MESSAGE = "Couldn't load the document engine. Check your connection and try again.";
 export const DOC_ENGINE_CRASH_MESSAGE = "The document engine crashed. Try again.";

@@ -10,6 +10,8 @@ describe("outputName", () => {
     expect(outputName("noext", "jpg")).toBe("noext.jpg");
     expect(outputName(".hidden", "png")).toBe("hidden.png");
     expect(outputName("..\\..\\Startup\\evil.png", "jpg")).toBe("_.._Startup_evil.jpg");
+    expect(outputName("logo.png", "svg")).toBe("logo.svg");
+    expect(outputName("logo.png", "svg-embed")).toBe("logo.svg");
   });
 });
 

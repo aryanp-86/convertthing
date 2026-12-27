@@ -1,6 +1,6 @@
 import { addFiles, expect, openApp, pick, test } from "./helpers";
 
-const MESSAGE = "Looks like a converter is down.";
+const MESSAGE = "Uh, oh. Something went wrong.";
 
 async function fail(page: import("@playwright/test").Page) {
   await openApp(page);
@@ -21,30 +21,27 @@ test.describe("failure notice on a wide screen", () => {
     await expect(note).toHaveCount(0);
   });
 
-  test("hides itself after 10 seconds", async ({ page }) => {
+  test("stays until the user interacts elsewhere", async ({ page }) => {
     await page.clock.install();
     await fail(page);
     const note = page.locator(".bubble--alert");
     await expect(note).toBeVisible();
-    await page.clock.runFor(9_000);
+    await page.clock.runFor(30_000);
     await expect(note).toBeVisible();
-    await page.clock.runFor(1_500);
+    await note.click({ position: { x: 5, y: 5 } });
+    await expect(note).toBeVisible();
+    await page.mouse.click(5, 5);
     await expect(note).toHaveCount(0);
   });
 
-  test("auto-hides a second failure after the first was closed under the pointer", async ({ page }) => {
-    await page.clock.install();
+  test("shows again after a second failure", async ({ page }) => {
     await fail(page);
     const note = page.locator(".bubble--alert");
     await expect(note).toBeVisible();
-    await note.hover();
     await note.getByRole("button", { name: "Close" }).click();
     await expect(note).toHaveCount(0);
-    await page.mouse.move(5, 5);
     await page.getByRole("button", { name: "Convert", exact: true }).click();
     await expect(note).toBeVisible();
-    await page.clock.runFor(10_500);
-    await expect(note).toHaveCount(0);
   });
 
   test("clears when files are added", async ({ page }) => {
@@ -75,12 +72,14 @@ test.describe("failure notice on a narrow screen", () => {
     await expect(toast).toHaveCount(0);
   });
 
-  test("hides itself after 10 seconds", async ({ page }) => {
+  test("stays until the user interacts elsewhere", async ({ page }) => {
     await page.clock.install();
     await fail(page);
     const toast = page.locator(".toast");
     await expect(toast).toBeVisible();
-    await page.clock.runFor(10_500);
+    await page.clock.runFor(30_000);
+    await expect(toast).toBeVisible();
+    await page.mouse.click(5, 5);
     await expect(toast).toHaveCount(0);
   });
 });

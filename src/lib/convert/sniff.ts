@@ -1,3 +1,4 @@
+import type { DataFormat } from "./data-plan";
 import type { DocFormat } from "./document-plan";
 import type { ImageFormat } from "./protocol";
 import type { readZipDirectory } from "./zip";
@@ -57,6 +58,23 @@ function isUtf8Text(head: Uint8Array): boolean {
   } catch {
     return false;
   }
+}
+
+const DATA_BY_EXT: Record<string, DataFormat> = { json: "json", yaml: "yaml", yml: "yaml", csv: "csv" };
+const DATA_BY_MIME: Record<string, DataFormat> = {
+  "application/json": "json",
+  "application/yaml": "yaml",
+  "application/x-yaml": "yaml",
+  "text/yaml": "yaml",
+  "text/x-yaml": "yaml",
+  "text/csv": "csv",
+};
+
+export const isDataExtension = (ext: string) => ext.toLowerCase() in DATA_BY_EXT;
+
+export function sniffData(head: Uint8Array, ext: string, mime: string): DataFormat | null {
+  const format = ext ? DATA_BY_EXT[ext.toLowerCase()] : DATA_BY_MIME[mime.toLowerCase().split(";")[0].trim()];
+  return format && isUtf8Text(head) ? format : null;
 }
 
 export function sniffDocument(head: Uint8Array, ext: string, mime: string, zip: ReturnType<typeof readZipDirectory>): DocFormat | null {

@@ -106,6 +106,49 @@ test.describe("image conversion", () => {
     await expect(page.getByRole("option", { name: "png", exact: true })).toHaveCount(0);
   });
 
+  test("traces a png into a vector svg", async ({ page }) => {
+    await openApp(page);
+    await addFiles(page, "sample.png");
+    await pick(page, "Convert all files to", "svg (traced)");
+    const download = await convertAndDownload(page);
+    expect(download.suggestedFilename()).toBe("sample.svg");
+    const svg = new TextDecoder().decode(await bytesOf(download));
+    expect(svg).toMatch(/^<svg width="48" height="32" viewBox="0 0 48 32"/);
+    expect(svg).toContain("<path");
+    expect(svg).not.toContain("<image");
+  });
+
+  test("embeds a jpg inside an svg", async ({ page }) => {
+    await openApp(page);
+    await addFiles(page, "sample.jpg");
+    await pick(page, "Convert all files to", "svg (embedded)");
+    const download = await convertAndDownload(page);
+    expect(download.suggestedFilename()).toBe("sample.svg");
+    expect(new TextDecoder().decode(await bytesOf(download))).toContain('xlink:href="data:image/jpeg;base64,');
+  });
+
+  test("zips both svg styles of one image under separate names", async ({ page }) => {
+    await openApp(page);
+    await page.locator('input[type="file"]').setInputFiles([payload("sample.png", "a.png"), payload("sample.png", "b.png")]);
+    await expect(rows(page)).toHaveCount(2);
+    await pick(page, "Convert all files to", "svg (embedded)");
+    const files = await unzip(await convertAndDownload(page, "Download zip"));
+    expect(Object.keys(files).sort()).toEqual(["a.svg", "b.svg"]);
+  });
+
+  test("offers no embedded svg for an svg source", async ({ page }) => {
+    await openApp(page);
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "logo.svg",
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>'),
+    });
+    await expect(rows(page)).toHaveCount(1);
+    await page.getByRole("combobox", { name: "Convert all files to" }).click();
+    await expect(page.getByRole("option", { name: /^svg/ })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "png", exact: true })).toHaveCount(1);
+  });
+
   test("resets the result when another file is added", async ({ page }) => {
     await openApp(page);
     await addFiles(page, "sample.png");

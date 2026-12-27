@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ImageMagick, initializeImageMagick, type IMagickColor, MagickColors, MagickFormat, MagickImage, MagickImageCollection, MagickReadSettings, Orientation } from "@imagemagick/magick-wasm";
+import { Drawables, ImageMagick, initializeImageMagick, type IMagickColor, MagickColors, MagickFormat, MagickImage, MagickImageCollection, MagickReadSettings, Orientation } from "@imagemagick/magick-wasm";
 import { applyLimits, convertImage, framesToGif } from "./core";
 import { configurationWithPolicy } from "./policy";
 import { ResourceLimits } from "@imagemagick/magick-wasm";
@@ -165,6 +165,89 @@ describe("convertImage rules", () => {
       expect(error).toBeInstanceOf(ConvertError);
       expect((error as ConvertError).code).toBe("too_large");
     }
+  });
+});
+
+describe("svg output", () => {
+  const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  const squares = (w: number, h: number) => {
+    const image = MagickImage.create(MagickColors.Blue, w, h);
+    new Drawables().fillColor(MagickColors.Red).rectangle(w / 4, h / 4, (w * 3) / 4, (h * 3) / 4).draw(image);
+    const bytes = image.write(MagickFormat.Png, (d) => d.slice());
+    image.dispose();
+    return bytes;
+  };
+  const embedded = (svg: string) => {
+    const [, mime, data] = svg.match(/xlink:href="data:([^;]+);base64,([^"]+)"/)!;
+    return { mime, bytes: Uint8Array.from(atob(data), (c) => c.charCodeAt(0)) };
+  };
+
+  for (const from of SOURCES) {
+    for (const to of ["svg", "svg-embed"] as const) {
+      it(`${from} to ${to}`, () => {
+        const { bytes, mime } = convertImage(make(from), from, to);
+        expect(mime).toBe("image/svg+xml");
+        expect(text(bytes)).toMatch(/^<svg /);
+        expect(sniffImage(bytes)).toBe("svg");
+      });
+    }
+  }
+
+  it("traces shapes into coloured paths sized like the source", () => {
+    const svg = text(convertImage(squares(80, 60), "png", "svg").bytes);
+    expect(svg).toContain('width="80" height="60" viewBox="0 0 80 60"');
+    expect(svg).not.toContain("<image");
+    expect(new Set(svg.match(/fill="rgb\([^)]*\)"/g)).size).toBeGreaterThanOrEqual(2);
+    expect(svg).toMatch(/<path /);
+  });
+
+  it("scales a large image down for tracing but keeps its size", () => {
+    const svg = text(convertImage(squares(3000, 2000), "png", "svg").bytes);
+    expect(svg).toContain('width="3000" height="2000" viewBox="0 0 1024 683"');
+  });
+
+  it("uses only the first frame of an animation", () => {
+    const collection = MagickImageCollection.create();
+    collection.push(MagickImage.create(MagickColors.Blue, 40, 40));
+    collection.push(MagickImage.create(MagickColors.Red, 40, 40));
+    const gif = collection.write(MagickFormat.Gif, (d) => d.slice());
+    collection.dispose();
+    const { bytes } = embedded(text(convertImage(gif, "gif", "svg-embed").bytes));
+    const [r, g, b] = ImageMagick.read(bytes, (i) => i.getPixels((p) => Array.from(p.getPixel(2, 2)!)));
+    expect([r, g, b]).toEqual([0, 0, 255]);
+  });
+
+  it("embeds png sources as png and jpg sources as jpeg", () => {
+    const png = embedded(text(convertImage(make("png", 40, 24), "png", "svg-embed").bytes));
+    expect(png.mime).toBe("image/png");
+    expect(sniffImage(png.bytes)).toBe("png");
+    const jpg = embedded(text(convertImage(make("jpg", 40, 24), "jpg", "svg-embed").bytes));
+    expect(jpg.mime).toBe("image/jpeg");
+    expect(sniffImage(jpg.bytes)).toBe("jpg");
+    const svg = text(convertImage(make("webp", 40, 24), "webp", "svg-embed").bytes);
+    expect(svg).toContain('width="40" height="24" viewBox="0 0 40 24"');
+    expect(embedded(svg).mime).toBe("image/png");
+  });
+
+  it("applies EXIF orientation before measuring", () => {
+    const plain = make("jpg", 40, 24);
+    const tiff = [0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
+    const payload = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+    const length = payload.length + 2;
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, length >> 8, length & 255, ...payload, ...plain.subarray(2)]);
+    expect(text(convertImage(jpg, "jpg", "svg-embed").bytes)).toContain('width="24" height="40"');
+    expect(text(convertImage(jpg, "jpg", "svg").bytes)).toContain('width="24" height="40"');
+  });
+
+  it("traces transparent areas as invisible", () => {
+    const svg = text(convertImage(make("png", 20, 20, MagickColors.Transparent), "png", "svg").bytes);
+    const opacities = [...svg.matchAll(/ opacity="([^"]+)"/g)].map((m) => m[1]);
+    expect(opacities.length).toBeGreaterThan(0);
+    expect(opacities.every((o) => o === "0")).toBe(true);
+  });
+
+  it("rejects an oversize image as too_large", () => {
+    expect(() => convertImage(oversize, "bmp", "svg")).toThrow(ConvertError);
   });
 });
 

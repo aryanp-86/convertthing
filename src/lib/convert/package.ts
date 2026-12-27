@@ -41,7 +41,7 @@ export function safeName(name: string): string {
 export function outputName(original: string, to: TargetFormat | string): string {
   const dot = original.lastIndexOf(".");
   const stem = dot > 0 ? original.slice(0, dot) : original;
-  return safeName(`${stem}.${to}`);
+  return safeName(`${stem}.${to === "svg-embed" ? "svg" : to}`);
 }
 
 export function dedupe(names: string[]): string[] {

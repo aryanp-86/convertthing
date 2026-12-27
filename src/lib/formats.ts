@@ -24,13 +24,13 @@ export const KIND_NOUN: Record<FileKind, [string, string]> = {
 };
 
 const TARGETS: Record<FileKind, string[]> = {
-  image: ["png", "jpg", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"],
+  image: ["png", "jpg", "webp", "avif", "gif", "bmp", "tiff", "ico", "svg", "svg-embed", "pdf"],
   video: ["mp4", "webm", "mov", "mkv", "gif", "mp3"],
   audio: ["mp3", "wav", "ogg", "flac", "aac", "m4a"],
   document: ["pdf", "docx", "html", "md", "txt", "png", "jpg", "webp"],
   spreadsheet: ["xlsx", "csv", "ods", "pdf"],
   presentation: ["pptx", "odp", "pdf"],
-  data: ["json", "yaml", "xml", "csv", "toml"],
+  data: ["json", "yaml", "csv"],
   archive: ["zip", "tar", "gz", "7z"],
   ebook: ["epub", "mobi", "azw3", "pdf"],
   other: [],
@@ -72,9 +72,15 @@ export const ownFormat = (ext: string): string => SAME[ext] ?? ext;
 
 export const kindTargets = (kind: FileKind): string[] => TARGETS[kind];
 
+const LABELS: Record<string, string> = { svg: "svg (traced)", "svg-embed": "svg (embedded)" };
+
+export const targetLabel = (target: string): string => LABELS[target] ?? target;
+
+export const targetExt = (target: string): string => (target === "svg-embed" ? "svg" : target);
+
 export function targetsFor(kind: FileKind, ext: string): string[] {
   const own = ownFormat(ext);
-  return TARGETS[kind].filter((target) => target !== own);
+  return TARGETS[kind].filter((target) => target !== own && !(own === "svg" && target === "svg-embed"));
 }
 
 const UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;

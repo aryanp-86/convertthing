@@ -6,14 +6,15 @@ A file converter that runs in your browser. You hand a file to Gon at the front 
 
 | Type | Source formats | Target formats |
 | --- | --- | --- |
-| Images | png, jpg, webp, avif, gif, bmp, tiff, ico, heic, jxl, svg | png, jpg, webp, avif, gif, bmp, tiff, ico, pdf |
+| Images | png, jpg, webp, avif, gif, bmp, tiff, ico, heic, jxl, svg | png, jpg, webp, avif, gif, bmp, tiff, ico, svg (traced), svg (embedded), pdf |
 | Video | mp4, mov, mkv, webm | mp4, webm, mov, mkv, gif, mp3 |
 | Audio | mp3, wav, ogg, flac, aac, m4a | mp3, wav, ogg, flac, aac, m4a |
 | Documents | pdf, docx, txt, md, html | pdf, docx, html, md, txt, png, jpg, webp |
+| Data | json, yaml, csv | json, yaml, csv |
 
 You can convert several files at once. Multiple results download as a zip.
 
-Spreadsheets, slides, archives, ebooks, ODT, RTF, and old .doc files are recognized but not converted yet.
+Spreadsheets, slides, archives, ebooks, XML, TOML, TSV, ODT, RTF, and old .doc files are recognized but not converted yet.
 
 ## How it works
 
@@ -24,6 +25,7 @@ Spreadsheets, slides, archives, ebooks, ODT, RTF, and old .doc files are recogni
 - PDF output uses pdfmake with Roboto and Noto Sans Devanagari.
 - DOCX output uses `docx`.
 - Markdown uses marked, and HTML parsing uses htmlparser2.
+- Data files use `yaml` and papaparse. SVG tracing uses imagetracerjs on pixels decoded by ImageMagick.
 - `scripts/copy-vendor.mjs` copies the pdf.js assets and Roboto into `public/vendor/` before `dev` and `build`.
 - Conversions run in web workers, with a queue, a timeout, and crash recovery in `src/lib/convert/`.
 - The file type is read from the file's magic bytes, not its extension.
@@ -36,6 +38,11 @@ Spreadsheets, slides, archives, ebooks, ODT, RTF, and old .doc files are recogni
 - PDF to DOCX, TXT, MD, or HTML keeps the text only.
 - Scanned PDFs have no text, and there is no OCR.
 - PDF to images converts the first 200 pages.
+- Data files over 10 MB are refused.
+- JSON and YAML to CSV needs a list of flat records. Nested values, a single object, or an empty list fail with a message.
+- CSV to JSON or YAML keeps every cell as a string, and the first row is the header.
+- JSON numbers beyond 15 digits lose precision, because JSON is read as JavaScript numbers.
+- Traced SVG uses 24 colors and a 1024 pixel working size, so it suits logos and icons and not photos. Embedded SVG wraps the first frame in an SVG file and is not vector output.
 - Copying Hindi text out of a PDF this app made gives letters in the wrong order.
 - Hindi text read from PDFs made by Chrome loses some characters, and the app says so.
 

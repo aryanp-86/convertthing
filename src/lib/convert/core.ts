@@ -12,7 +12,8 @@ import {
   type MagickFormat as MagickFormatName,
 } from "@imagemagick/magick-wasm";
 import { DEFAULT_MAX_PIXELS } from "./limits";
-import { ConvertError, type ImageFormat, type TargetFormat } from "./protocol";
+import { ConvertError, type ImageFormat, type SvgTarget, type TargetFormat } from "./protocol";
+import { embedSvg, SVG_MIME, TRACE_MAX_SIDE, traceSvg } from "./svg-write";
 
 const READ: Record<ImageFormat, MagickFormatName> = {
   png: MagickFormat.Png,
@@ -28,7 +29,7 @@ const READ: Record<ImageFormat, MagickFormatName> = {
   svg: MagickFormat.Msvg,
 };
 
-const WRITE: Record<TargetFormat, { format: MagickFormatName; mime: string }> = {
+const WRITE: Record<Exclude<TargetFormat, SvgTarget>, { format: MagickFormatName; mime: string }> = {
   png: { format: MagickFormat.Png, mime: "image/png" },
   jpg: { format: MagickFormat.Jpeg, mime: "image/jpeg" },
   webp: { format: MagickFormat.WebP, mime: "image/webp" },
@@ -102,6 +103,20 @@ function prepare(image: IMagickImage, to: TargetFormat, title = "") {
 }
 
 
+function toSvg(image: IMagickImage, from: ImageFormat, to: SvgTarget): Uint8Array {
+  image.autoOrient();
+  const { width, height } = image;
+  if (to === "svg-embed") {
+    const jpeg = from === "jpg";
+    const bytes = image.write(jpeg ? MagickFormat.Jpeg : MagickFormat.Png, (data) => data.slice());
+    return embedSvg(bytes, jpeg ? "image/jpeg" : "image/png", width, height);
+  }
+  if (Math.max(width, height) > TRACE_MAX_SIDE) image.resize(new MagickGeometry(TRACE_MAX_SIDE, TRACE_MAX_SIDE));
+  image.depth = 8;
+  const pixels = image.write(MagickFormat.Rgba, (data) => data.slice());
+  return traceSvg(pixels, image.width, image.height, width, height);
+}
+
 function decodedPixels(input: Uint8Array, settings: MagickReadSettings, firstFrameOnly: boolean): number {
   const frames = MagickImageCollection.create();
   try {
@@ -123,12 +138,17 @@ export function convertImage(
   to: TargetFormat,
   options: { maxTotalPixels?: number; title?: string } = {},
 ): { bytes: Uint8Array; mime: string } {
-  const target = WRITE[to];
   try {
     const settings = new MagickReadSettings({ format: READ[from] });
     if (decodedPixels(input, settings, !MULTI.has(to)) > (options.maxTotalPixels ?? DEFAULT_MAX_PIXELS)) {
       throw new ConvertError("too_large", "Image is too large to convert");
     }
+    if (to === "svg" || to === "svg-embed") {
+      settings.frameIndex = 0;
+      settings.frameCount = 1;
+      return ImageMagick.read(input, settings, (image) => ({ bytes: toSvg(image, from, to), mime: SVG_MIME }));
+    }
+    const target = WRITE[to];
     if (MULTI.has(to)) {
       return ImageMagick.readCollection(input, settings, (images) => {
         if (images.length > 1 && (to === "gif" || to === "webp")) images.coalesce();
