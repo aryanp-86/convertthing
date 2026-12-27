@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ImageMagick, initializeImageMagick, MagickColors, MagickFormat } from "@imagemagick/magick-wasm";
-import { sniffImage } from "./sniff";
+import { sniffDocument, sniffImage } from "./sniff";
+import { fixture } from "./test-support";
+import { readZipDirectory } from "./zip";
 
 const require = createRequire(import.meta.url);
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -67,5 +69,46 @@ describe("sniffImage", () => {
     expect(sniffImage(new Uint8Array([7, 33, 99, 120, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]))).toBeNull();
     expect(sniffImage(enc("hello world, this is plain text"))).toBeNull();
     expect(sniffImage(enc("%PDF-1.7\n1 0 obj"))).toBeNull();
+  });
+});
+
+describe("sniffDocument", () => {
+  const sniff = (bytes: Uint8Array, ext = "", mime = "") => sniffDocument(bytes, ext, mime, readZipDirectory(bytes, bytes.length));
+  const docx = fixture("sample.docx");
+
+  it("detects a pdf, with or without leading junk", () => {
+    expect(sniff(fixture("sample.pdf"), "pdf")).toBe("pdf");
+    expect(sniff(new Uint8Array([...enc("junk\n"), ...enc("%PDF-1.7")]), "pdf")).toBe("pdf");
+    expect(sniff(new Uint8Array([...new Uint8Array(1100), ...enc("%PDF-1.7")]), "pdf")).toBeNull();
+  });
+  it("detects a docx and refuses a plain zip", () => {
+    expect(sniff(docx, "docx")).toBe("docx");
+    const zip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...new Uint8Array(30)]);
+    expect(sniff(zip, "docx")).toBeNull();
+  });
+  it("detects text by extension", () => {
+    expect(sniff(enc("hello"), "txt")).toBe("txt");
+    expect(sniff(enc("# hi"), "md")).toBe("md");
+    expect(sniff(enc("# hi"), "markdown")).toBe("md");
+    expect(sniff(enc("<p>hi</p>"), "html")).toBe("html");
+    expect(sniff(enc("<p>hi</p>"), "htm")).toBe("html");
+  });
+  it("detects text by mime when there is no extension", () => {
+    expect(sniff(enc("hello"), "", "text/plain")).toBe("txt");
+    expect(sniff(enc("hello"), "", "text/markdown")).toBe("md");
+    expect(sniff(enc("hello"), "", "text/html; charset=utf-8")).toBe("html");
+    expect(sniff(enc("hello"), "", "application/octet-stream")).toBeNull();
+  });
+  it("accepts a BOM and a multibyte character cut at the end", () => {
+    expect(sniff(new Uint8Array([0xef, 0xbb, 0xbf, ...enc("hi")]), "txt")).toBe("txt");
+    const cut = enc("नमस्ते").subarray(0, 8);
+    expect(sniff(cut, "txt")).toBe("txt");
+  });
+  it("rejects NUL bytes and invalid UTF-8", () => {
+    expect(sniff(new Uint8Array([104, 0, 105]), "txt")).toBeNull();
+    expect(sniff(new Uint8Array([0xff, 0xfe, 0x41]), "txt")).toBeNull();
+  });
+  it("does not trust a pdf name on png bytes", () => {
+    expect(sniff(fixture("sample.png"), "pdf")).toBeNull();
   });
 });

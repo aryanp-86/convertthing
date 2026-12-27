@@ -1,3 +1,4 @@
+import type { DocFormat, DocTarget } from "./document-plan";
 export type ImageFormat =
   | "png"
   | "jpg"
@@ -67,3 +68,16 @@ export type MediaWorkerResponse =
       trimmed: boolean;
     }
   | { type: "error"; id: number; code: ConvertErrorCode; message: string; fatal?: boolean };
+
+export type DocNote = "text-only" | "lost-characters";
+
+export type DocWorkerRequest = { type: "convert"; id: number; bytes: ArrayBuffer; from: DocFormat; to: DocTarget; title: string; lowMemory: boolean };
+
+export type DocWorkerResponse =
+  | { type: "progress"; id: number; value: number }
+  | { type: "done"; id: number; bytes: ArrayBuffer; mime: string; notes: DocNote[] }
+  | { type: "pages"; id: number; pages: { bytes: ArrayBuffer; mime: string }[]; total: number; notes: DocNote[] }
+  | { type: "error"; id: number; code: ConvertErrorCode; message: string; fatal?: boolean };
+
+export const DOC_ENGINE_LOAD_MESSAGE = "Couldn't load the document engine. Check your connection and try again.";
+export const DOC_ENGINE_CRASH_MESSAGE = "The document engine crashed. Try again.";

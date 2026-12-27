@@ -91,8 +91,8 @@ test.describe("front desk", () => {
 
   test("marks a file with no converter as coming soon and disables Convert", async ({ page }) => {
     await openApp(page);
-    await addFiles(page, "notes.txt");
-    await expect(row(page, "notes.txt")).toContainText("Coming soon");
+    await addFiles(page, "sheet.xlsx");
+    await expect(row(page, "sheet.xlsx")).toContainText("Coming soon");
     await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
   });
 

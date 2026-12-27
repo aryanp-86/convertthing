@@ -86,8 +86,8 @@ test.describe("mixed batches", () => {
 
   test("converts supported files and leaves an unsupported one out of the run", async ({ page }) => {
     await openApp(page);
-    await addFiles(page, "sample.png", "notes.txt");
-    await expect(row(page, "notes.txt")).toContainText("Coming soon");
+    await addFiles(page, "sample.png", "sheet.xlsx");
+    await expect(row(page, "sheet.xlsx")).toContainText("Coming soon");
     await pick(page, "Convert sample.png to", "bmp");
     const download = await convertAndDownload(page);
     expect(download.suggestedFilename()).toBe("sample.bmp");

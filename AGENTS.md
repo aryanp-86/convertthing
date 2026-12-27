@@ -22,7 +22,7 @@ The shell finds Volta first, and Volta has no pnpm. Prefix commands with `PATH=$
 
 - `pnpm dev` (the local preview runs on port 3490: `pnpm dev --port 3490`)
 - `pnpm test` (Vitest, `src/**/*.test.ts`; conversion tests run the real ImageMagick WASM build in Node)
-- `pnpm test:e2e` (Playwright, `e2e/*.spec.ts`; builds and serves the app on port 3491, first run needs `pnpm exec playwright install chromium`)
+- `pnpm test:e2e` (Playwright, `e2e/*.spec.ts`; builds and serves the app on port 3491, first run needs `pnpm exec playwright install chromium firefox webkit`; the document spec also runs in Firefox and WebKit, and WebKit goes through the HTTPS proxy `e2e/https-proxy.mjs` on port 3492)
 - `pnpm lint`
 - `pnpm exec tsc --noEmit`
 - `pnpm build`
@@ -30,3 +30,7 @@ The shell finds Volta first, and Volta has no pnpm. Prefix commands with `PATH=$
 ## Image conversion
 
 Conversion runs in the browser. `src/lib/convert/` holds the magic-byte sniffer, the pure `convertImage` function over `@imagemagick/magick-wasm`, the module worker, the main-thread engine (queue, timeout, crash recovery) and the download packaging (fflate zip). Dependency versions are pinned exactly.
+
+## Document conversion
+
+Documents use the same pattern. `document-read.ts`, `docx-read.ts` and `pdf-text.ts` turn pdf, docx, txt, md and html into a shared `Doc` model, and `document-write.ts`, `docx-write.ts` and `pdf-write.ts` write it back out. `document.worker.ts` loads each of those on demand, and `document-engine.ts` is its main-thread queue. pdf.js runs the legacy build with a fake worker inside our worker. `scripts/copy-vendor.mjs` copies the pdf.js assets and Roboto into the git-ignored `public/vendor/` before `dev` and `build`. Hindi text from PDFs goes through `devanagari.ts`.

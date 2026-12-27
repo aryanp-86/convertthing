@@ -20,6 +20,7 @@ export const test = base.extend<{ page: Page }>({
     page.on("console", (message) => {
       if (message.type() === "error") problems.push(`console: ${message.text()}`);
     });
+    await page.route("**/_vercel/**", (r) => r.fulfill({ contentType: "text/javascript", body: "" }));
     await provide(page);
     expect(problems, "browser errors during the test").toEqual([]);
   },

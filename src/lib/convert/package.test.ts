@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { buildDownload, dedupe, outputName, safeName, zipLevel } from "./package";
+import { buildDownload, dedupe, outputBytes, outputName, safeName, zipLevel } from "./package";
 
 describe("outputName", () => {
   it("replaces or appends the extension", () => {
@@ -120,3 +120,48 @@ describe("buildDownload", () => {
     expect(files["empty.bmp"].length).toBe(0);
   });
 });
+
+describe("page outputs", () => {
+  const pages = (n: number) => Array.from({ length: n }, (_, i) => new Blob([`p${i + 1}`]));
+  const unzip = async (blob: Blob) => unzipSync(new Uint8Array(await blob.arrayBuffer()));
+
+  it("sums the bytes of every page", () => {
+    expect(outputBytes({ name: "a", format: "png", pages: pages(3) })).toBe(6);
+    expect(outputBytes({ name: "a.png", format: "png", blob: new Blob(["abc"]) })).toBe(3);
+  });
+
+  it("returns a lone page as a file", async () => {
+    const [page] = pages(1);
+    const out = await buildDownload([{ name: "report", format: "png", pages: [page] }]);
+    expect(out.filename).toBe("report.png");
+    expect(out.blob).toBe(page);
+  });
+
+  it("zips the pages of one output under the stem", async () => {
+    const out = await buildDownload([{ name: "report", format: "png", pages: pages(3) }]);
+    expect(out.filename).toBe("report.zip");
+    expect(Object.keys(await unzip(out.blob)).sort()).toEqual(["page-001.png", "page-002.png", "page-003.png"]);
+  });
+
+  it("pads page numbers to the page count", async () => {
+    const out = await buildDownload([{ name: "big", format: "jpg", pages: pages(1000) }]);
+    const names = Object.keys(await unzip(out.blob));
+    expect(names).toContain("page-0001.jpg");
+    expect(names).toContain("page-1000.jpg");
+  });
+
+  it("puts each pages output in its own folder and dedupes folder names", async () => {
+    const out = await buildDownload([
+      { name: "sample", format: "png", pages: pages(2) },
+      { name: "Sample", format: "png", pages: pages(1) },
+      { name: "notes.txt", format: "txt", blob: new Blob(["n"]) },
+    ]);
+    expect(out.filename).toBe("converted-files.zip");
+    expect(Object.keys(await unzip(out.blob)).sort()).toEqual(["Sample (2)/page-001.png", "notes.txt", "sample/page-001.png", "sample/page-002.png"]);
+  });
+
+  it("stores docx entries without compressing", () => {
+    expect(zipLevel("docx")).toBe(0);
+  });
+});
+

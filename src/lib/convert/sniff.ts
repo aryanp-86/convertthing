@@ -1,4 +1,6 @@
+import type { DocFormat } from "./document-plan";
 import type { ImageFormat } from "./protocol";
+import type { readZipDirectory } from "./zip";
 
 const HEAD = 4096;
 const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"]);
@@ -41,4 +43,31 @@ export function sniffImage(head: Uint8Array): ImageFormat | null {
   if (b[0] === 0x42 && b[1] === 0x4d && b.length >= 14) return "bmp";
   if (sniffSvg(b)) return "svg";
   return null;
+}
+
+const PDF_LEAD = 1024;
+const TEXT_BY_EXT: Record<string, DocFormat> = { txt: "txt", md: "md", markdown: "md", html: "html", htm: "html" };
+const TEXT_BY_MIME: Record<string, DocFormat> = { "text/plain": "txt", "text/markdown": "md", "text/html": "html" };
+
+function isUtf8Text(head: Uint8Array): boolean {
+  if (head.includes(0)) return false;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function sniffDocument(head: Uint8Array, ext: string, mime: string, zip: ReturnType<typeof readZipDirectory>): DocFormat | null {
+  const lead = head.subarray(0, PDF_LEAD + 5);
+  for (let i = 0; i + 5 <= lead.length && i <= PDF_LEAD; i++) {
+    if (lead[i] === 0x25 && ascii(lead, i, 5) === "%PDF-") return "pdf";
+  }
+  if (startsWith(head, [0x50, 0x4b, 0x03, 0x04])) {
+    const names = new Set(zip?.map((e) => e.name));
+    return names.has("[Content_Types].xml") && names.has("word/document.xml") ? "docx" : null;
+  }
+  const format = ext ? TEXT_BY_EXT[ext.toLowerCase()] : TEXT_BY_MIME[mime.toLowerCase().split(";")[0].trim()];
+  return format && isUtf8Text(head) ? format : null;
 }

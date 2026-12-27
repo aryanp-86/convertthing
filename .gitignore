@@ -47,6 +47,9 @@ next-env.d.ts
 
 /.devin
 
+# vendored assets
+/public/vendor/
+
 # playwright
 /test-results/
 /playwright-report/

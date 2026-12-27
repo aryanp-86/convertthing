@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     ".devin/**",
     ".hallmark/**",
+    "public/vendor/**",
+    "public/fonts/**",
   ]),
 ]);
 

@@ -1,8 +1,10 @@
 import type { TargetFormat } from "./protocol";
 
-export type Output = { name: string; blob: Blob; format: string };
+export type Output = { name: string; format: string; blob: Blob } | { name: string; format: string; pages: Blob[] };
 
-const STORE = new Set(["png", "jpg", "jpeg", "webp", "avif", "gif", "ico", "pdf", "mp4", "mov", "mkv", "webm", "ogg", "mp3", "aac", "m4a", "flac"]);
+export const outputBytes = (o: Output) => ("pages" in o ? o.pages.reduce((n, p) => n + p.size, 0) : o.blob.size);
+
+const STORE = new Set(["png", "jpg", "jpeg", "webp", "avif", "gif", "ico", "pdf", "docx", "mp4", "mov", "mkv", "webm", "ogg", "mp3", "aac", "m4a", "flac"]);
 
 const FORBIDDEN = /[\\/:*?"<>|\u0000-\u001f\u007f-\u009f]/g;
 const BIDI = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
@@ -65,10 +67,26 @@ export function dedupe(names: string[]): string[] {
 
 export const zipLevel = (format: string): 0 | 6 => (STORE.has(format.toLowerCase()) ? 0 : 6);
 
+const pageName = (n: number, count: number, ext: string) => `page-${String(n).padStart(Math.max(3, String(count).length), "0")}.${ext}`;
+
 export async function buildDownload(outputs: Output[]): Promise<{ blob: Blob; filename: string }> {
-  if (outputs.length === 1) return { blob: outputs[0].blob, filename: safeName(outputs[0].name) };
+  if (outputs.length === 1) {
+    const [only] = outputs;
+    if (!("pages" in only)) return { blob: only.blob, filename: safeName(only.name) };
+    if (only.pages.length === 1) return { blob: only.pages[0], filename: safeName(`${only.name}.${only.format}`) };
+  }
   const { Zip, ZipDeflate, ZipPassThrough } = await import("fflate");
   const names = dedupe(outputs.map((o) => safeName(o.name)));
+  const single = outputs.length === 1;
+  const entries: { path: string; format: string; blob: Blob }[] = [];
+  outputs.forEach((o, i) => {
+    if (!("pages" in o)) {
+      entries.push({ path: names[i], format: o.format, blob: o.blob });
+      return;
+    }
+    const dir = single ? "" : `${names[i]}/`;
+    o.pages.forEach((blob, n) => entries.push({ path: `${dir}${pageName(n + 1, o.pages.length, o.format)}`, format: o.format, blob }));
+  });
   const chunks: Uint8Array[] = [];
   const zip = new Zip();
   const done = new Promise<void>((resolve, reject) => {
@@ -78,11 +96,11 @@ export async function buildDownload(outputs: Output[]): Promise<{ blob: Blob; fi
       if (final) resolve();
     };
   });
-  for (let i = 0; i < outputs.length; i++) {
-    const level = zipLevel(outputs[i].format);
-    const entry = level === 0 ? new ZipPassThrough(names[i]) : new ZipDeflate(names[i], { level });
+  for (const { path, format, blob } of entries) {
+    const level = zipLevel(format);
+    const entry = level === 0 ? new ZipPassThrough(path) : new ZipDeflate(path, { level });
     zip.add(entry);
-    const reader = outputs[i].blob.stream().getReader();
+    const reader = blob.stream().getReader();
     for (;;) {
       const { done: finished, value } = await reader.read();
       if (finished) break;
@@ -92,7 +110,8 @@ export async function buildDownload(outputs: Output[]): Promise<{ blob: Blob; fi
   }
   zip.end();
   await done;
-  return { blob: new Blob(chunks as BlobPart[], { type: "application/zip" }), filename: "converted-files.zip" };
+  const filename = single ? safeName(`${outputs[0].name}.zip`) : "converted-files.zip";
+  return { blob: new Blob(chunks as BlobPart[], { type: "application/zip" }), filename };
 }
 
 export function saveBlob(blob: Blob, filename: string) {

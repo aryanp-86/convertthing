@@ -1,14 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { DOC_TARGETS, sharedDocTargets, type DocFormat, type DocTarget } from "@/lib/convert/document-plan";
+import { convertDocument } from "@/lib/convert/document-engine";
 import { convert, preload } from "@/lib/convert/engine";
 import { LEGACY_MEDIA_EXTENSIONS, producibleTargets, sharedProducible, type MediaFormat, type MediaSourceInfo, type MediaTarget } from "@/lib/convert/media-plan";
 import { convertMedia } from "@/lib/convert/media-engine";
 import { probeMedia } from "@/lib/convert/media-probe";
 import { mapPool } from "@/lib/convert/pool";
-import { buildDownload, outputName, saveBlob, type Output } from "@/lib/convert/package";
+import { buildDownload, outputBytes, outputName, saveBlob, type Output } from "@/lib/convert/package";
 import type { ConvertError, ImageFormat, TargetFormat } from "@/lib/convert/protocol";
-import { sniffImage } from "@/lib/convert/sniff";
+import { sniffDocument, sniffImage } from "@/lib/convert/sniff";
+import { readZipDirectory } from "@/lib/convert/zip";
 import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetsFor, type FileKind } from "@/lib/formats";
 import { FormatSelect } from "./format-select";
 import { BUBBLE, DESK_PANEL, gazeVars, LOOK, OfficeScene, SCREEN, SIGN, VIEW_W, type Pose, type Spot } from "./office-scene";
@@ -19,7 +22,7 @@ type Item = {
   file: File;
   ext: string;
   kind: FileKind;
-  source: ImageFormat | MediaFormat | null;
+  source: ImageFormat | MediaFormat | DocFormat | null;
   media?: MediaSourceInfo;
   targets: string[];
   target: string;
@@ -27,7 +30,7 @@ type Item = {
   error?: string;
   progress?: number;
   note?: string;
-  output?: { blob: Blob; name: string };
+  output?: Output;
 };
 type Download = { blob: Blob; filename: string; count: number };
 type Gaze = readonly [number, number] | null;
@@ -45,6 +48,9 @@ const noun = (kind: FileKind, n: number) => `${n} ${KIND_NOUN[kind][n === 1 ? 0 
 const SNIFF_BYTES = 4096;
 const BAD_IMAGE = "Not a readable image";
 const BAD_MEDIA = "Not a readable media file";
+const BAD_DOC = "Not a readable document";
+const ZIP_TAIL = 256 * 1024;
+const DOC_EXTENSIONS = new Set(["pdf", "docx", "txt", "md", "markdown", "html", "htm"]);
 
 async function buildItem(file: File, id: string): Promise<Item> {
   const head = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer());
@@ -58,6 +64,14 @@ async function buildItem(file: File, id: string): Promise<Item> {
   if (kind === "image" || file.type.startsWith("image/")) {
     return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_IMAGE };
   }
+  const isZip = head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+  const tail = isZip ? new Uint8Array(await file.slice(Math.max(0, file.size - ZIP_TAIL)).arrayBuffer()) : null;
+  const doc = sniffDocument(head, ext, file.type, tail ? readZipDirectory(tail, file.size) : null);
+  if (doc) {
+    const targets = DOC_TARGETS[doc];
+    return { ...base, ext: doc, kind: "document", source: doc, targets, target: targets[0] };
+  }
+  if (DOC_EXTENSIONS.has(ext)) return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_DOC };
   if (LEGACY_MEDIA_EXTENSIONS.has(ext)) return { ...base, kind, targets: [], target: "" };
   const probed = await probeMedia(file);
   if (probed) {
@@ -70,8 +84,8 @@ async function buildItem(file: File, id: string): Promise<Item> {
   return { ...base, kind, targets: [], target: "" };
 }
 
-const isBad = (i: Item) => i.status === "failed" && (i.error === BAD_IMAGE || i.error === BAD_MEDIA) && i.source === null;
-const SUPPORTED: FileKind[] = ["image", "video", "audio"];
+const isBad = (i: Item) => i.status === "failed" && (i.error === BAD_IMAGE || i.error === BAD_MEDIA || i.error === BAD_DOC) && i.source === null;
+const SUPPORTED: FileKind[] = ["image", "video", "audio", "document"];
 const canRun = (i: Item) => SUPPORTED.includes(i.kind) && i.source !== null && i.targets.length > 0;
 const clearRun = (i: Item): Item =>
   isBad(i) ? i : { ...i, status: "idle", error: undefined, output: undefined, progress: undefined, note: undefined };
@@ -82,6 +96,7 @@ function sharedKindOf(list: Item[]): FileKind | null {
 
 function sharedTargetsOf(list: Item[], kind: FileKind | null): string[] {
   if (!kind || !SUPPORTED.includes(kind)) return [];
+  if (kind === "document") return sharedDocTargets(list.filter(canRun).map((i) => ({ source: i.source as DocFormat })));
   const infos = list.filter((i) => canRun(i) && i.media).map((i) => i.media!);
   return sharedProducible(infos, kindTargets(kind)).filter((t) => !list.every((i) => ownFormat(i.ext) === t));
 }
@@ -284,7 +299,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       saveBlob(download.blob, download.filename);
       return;
     }
-    const jobs = items.filter(canRun).map((item) => ({ item, to: (sharedKind ? sharedTarget : item.target) as TargetFormat }));
+    const jobs = items.filter(canRun).map((item) => ({ item, to: sharedKind ? sharedTarget : item.target }));
     const todo = jobs.filter((j) => ownFormat(j.item.ext) !== j.to);
     if (!todo.length) return;
     const token = ++run.current;
@@ -296,7 +311,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       prev.map((i) => {
         const job = jobs.find((j) => j.item.id === i.id);
         if (!job) return i;
-        if (ownFormat(i.ext) === job.to) return { ...i, status: "skipped", output: { blob: i.file, name: outputName(i.file.name, job.to) } };
+        if (ownFormat(i.ext) === job.to) return { ...i, status: "skipped", output: { name: outputName(i.file.name, job.to), format: ownFormat(i.ext), blob: i.file } };
         return { ...i, status: "queued", error: undefined, output: undefined };
       }),
     );
@@ -311,27 +326,40 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setLeverDown(true);
       await wait(ms(460));
 
-      const results = new Map<string, { blob: Blob; name: string } | string>();
+      const results = new Map<string, Output | string>();
       let n = 0;
       let trimmed = 0;
       for (const { item, to } of todo) {
         setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "working" } : i)));
         try {
-          let blob: Blob;
+          let output: Output;
           let note: string | undefined;
           if (item.kind === "image") {
-            blob = await convert(item.file, item.source as ImageFormat, to as TargetFormat);
+            const blob = await convert(item.file, item.source as ImageFormat, to as TargetFormat);
+            output = { name: outputName(item.file.name, to), format: to, blob };
+          } else if (item.kind === "document") {
+            const result = await convertDocument(item.file, item.source as DocFormat, to as DocTarget, (progress) =>
+              setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, progress } : i))),
+            );
+            const notes: string[] = [];
+            if (result.notes.includes("text-only")) notes.push("text only");
+            if ("pages" in result.output) {
+              const { pages, total } = result.output;
+              notes.push(pages.length < total ? `first ${pages.length} of ${total} pages` : `${pages.length} ${pages.length === 1 ? "page" : "pages"}`);
+              output = { name: outputName(item.file.name, to).replace(/\.[^.]*$/, ""), format: to, pages };
+            } else output = { name: outputName(item.file.name, to), format: to, blob: result.output.blob };
+            if (result.notes.includes("lost-characters")) notes.push("some characters lost");
+            note = notes.join(", ") || undefined;
           } else {
             const result = await convertMedia(item.file, item.media!, to as MediaTarget, (progress) =>
               setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, progress } : i))),
             );
-            blob = result.blob;
             if (result.trimmed) {
               note = "first 15s";
               trimmed += 1;
             }
+            output = { name: outputName(item.file.name, to), format: to, blob: result.blob };
           }
-          const output = { blob, name: outputName(item.file.name, to) };
           results.set(item.id, output);
           setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "done", output, note, progress: undefined } : i)));
         } catch (error) {
@@ -355,9 +383,9 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           reason ||= r;
         } else if (r) {
           converted += 1;
-          outputs.push({ ...r, format: to });
+          outputs.push(r);
         } else {
-          outputs.push({ name: outputName(item.file.name, to), blob: item.file, format: ownFormat(item.ext) });
+          outputs.push({ name: outputName(item.file.name, to), format: ownFormat(item.ext), blob: item.file });
         }
       }
       const skipped = jobs.length - todo.length;
@@ -470,7 +498,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   }, [deliver, trackPointer, releasePointer]);
 
   useEffect(() => {
-    if (warmed.current || !items.some(canRun)) return;
+    if (warmed.current || !items.some((i) => canRun(i) && i.kind !== "document")) return;
     warmed.current = true;
     preload();
   }, [items]);
@@ -628,7 +656,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                           <svg className="row__check" width="12" height="12" viewBox="0 0 14 14" aria-hidden="true">
                             <path d="M2.5 7.5l3 3 6-7" />
                           </svg>
-                          {formatBytes(item.output.blob.size)}
+                          {formatBytes(outputBytes(item.output))}
                         </>
                       )}
                       {item.status === "failed" && (isBad(item) ? item.error : "Couldn't convert")}
