@@ -6,7 +6,7 @@ async function fail(page: import("@playwright/test").Page) {
   await openApp(page);
   await addFiles(page, "encrypted.pdf");
   await pick(page, "Convert all files to", "txt");
-  await page.getByRole("button", { name: "Convert", exact: true }).click();
+  await page.getByRole("button", { name: /^Convert( \d+ files?)?$/ }).click();
 }
 
 test.describe("failure notice on a wide screen", () => {
