@@ -18,7 +18,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## Project commands
 
-The shell finds Volta first, and Volta has no pnpm. Prefix commands with `PATH=$HOME/.nvm/versions/node/v22.23.1/bin:/usr/local/bin:$PATH`.
+The shell finds Volta first, and Volta has no pnpm. Prefix commands with `PATH=$HOME/.nvm/versions/node/v22.23.1/bin:/usr/local/bin:$PATH`. That PATH resolves pnpm 10.34.10, installed globally into that nvm Node with `npm install -g pnpm@10.34.10` and pinned by `packageManager` in `package.json`. Homebrew's older pnpm in `/usr/local/bin` comes later on the PATH.
 
 - `pnpm dev` (the local preview runs on port 3490: `pnpm dev --port 3490`)
 - `pnpm test` (Vitest, `src/**/*.test.ts`; conversion tests run the real ImageMagick WASM build in Node)
@@ -28,6 +28,8 @@ The shell finds Volta first, and Volta has no pnpm. Prefix commands with `PATH=$
 - `pnpm build`
 
 Playwright starts both e2e servers through `e2e/exit-with-parent.mjs`. When Playwright exits, even from `kill -9`, the script reads end of file on stdin and sends SIGTERM to its process group. The servers are never reused, so a process left on port 3491 or 3492 makes the run fail with "is already used".
+
+New dependency versions must be at least 7 days old. `pnpm-workspace.yaml` sets `minimumReleaseAge: 10080` (minutes) for every package, including transitive ones, and excludes only `sheetthing`, which is our own package. It also lists `core-js` under `allowBuilds` as `false`, so its install script stays off. Don't loosen these settings to get past an install failure. A failure means a version is too new, so wait or pick an older one. `pnpm install --frozen-lockfile` is not affected by the age check.
 
 Husky hooks live in `.husky/`. `pre-commit` runs `pnpm test`. `pre-push` runs `pnpm test:e2e` only when the push updates `main` on the remote. Both prepend the nvm Node path to PATH so they can find pnpm.
 
