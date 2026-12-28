@@ -66,8 +66,8 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
       sheetthing:
-        specifier: file:../sheetthing
-        version: file:../sheetthing
+        specifier: 0.1.0
+        version: 0.1.0
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -2433,9 +2433,9 @@ packages:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
 
-  sheetthing@file:../sheetthing:
-    resolution: {directory: ../sheetthing, type: directory}
-    engines: {node: '>=20'}
+  sheetthing@0.1.0:
+    resolution: {integrity: sha512-5InoDqdG+EcuI0nVyUGY9QCP37c+B2AJLVBDeCzlvsEwMQhCAWuWgdvJ2Lm7UQf+6zWQVu0BwwOEqbs961fA/g==}
+    engines: {node: '>=20.19'}
 
   side-channel-list@1.0.1:
     resolution: {integrity: sha512-mjn/0bi/oUURjc5Xl7IaWi/OJJJumuoJFQJfDDyO46+hBWsfaVM65TBHq2eoZBhzl9EchxOijpkbRC8SVBQU0w==}
@@ -5134,7 +5134,7 @@ snapshots:
 
   shebang-regex@3.0.0: {}
 
-  sheetthing@file:../sheetthing:
+  sheetthing@0.1.0:
     dependencies:
       fflate: 0.8.4
       htmlparser2: 12.0.0

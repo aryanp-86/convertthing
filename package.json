@@ -33,7 +33,7 @@
     "posthog-js": "1.467.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "sheetthing": "file:../sheetthing",
+    "sheetthing": "0.1.0",
     "yaml": "2.9.1"
   },
   "devDependencies": {
