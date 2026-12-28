@@ -31,7 +31,7 @@ function parseYaml(text: string): unknown {
   }
 }
 
-function uniqueHeaders(raw: string[]): string[] {
+export function uniqueHeaders(raw: string[]): string[] {
   const seen = new Map<string, number>();
   return raw.map((name, i) => {
     const base = name === "" ? `column${i + 1}` : name;

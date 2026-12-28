@@ -167,3 +167,32 @@ describe("page outputs", () => {
   });
 });
 
+describe("files outputs", () => {
+  const files = (...names: string[]) => names.map((name, i) => ({ name, blob: new Blob([`f${i}`]) }));
+  const unzip = async (blob: Blob) => unzipSync(new Uint8Array(await blob.arrayBuffer()));
+
+  it("sums the bytes of every file", () => {
+    expect(outputBytes({ name: "book", format: "csv", files: files("a.csv", "b.csv") })).toBe(4);
+  });
+
+  it("puts a lone files output in a folder inside a zip named after it", async () => {
+    const out = await buildDownload([{ name: "multi", format: "csv", files: files("One.csv", "Two.csv") }]);
+    expect(out.filename).toBe("multi.zip");
+    expect(Object.keys(await unzip(out.blob)).sort()).toEqual(["multi/One.csv", "multi/Two.csv"]);
+  });
+
+  it("dedupes sheet names case-insensitively and sanitizes them", async () => {
+    const out = await buildDownload([{ name: "book", format: "csv", files: files("Data.csv", "data.CSV", "a/b.csv", "..\\x.csv") }]);
+    expect(Object.keys(await unzip(out.blob)).sort()).toEqual(["book/Data.csv", "book/_x.csv", "book/a_b.csv", "book/data (2).CSV"]);
+  });
+
+  it("keeps folders apart in a multi-output download", async () => {
+    const out = await buildDownload([
+      { name: "book", format: "csv", files: files("A.csv") },
+      { name: "Book", format: "json", files: files("A.json") },
+      { name: "note.txt", format: "txt", blob: new Blob(["n"]) },
+    ]);
+    expect(out.filename).toBe("converted-files.zip");
+    expect(Object.keys(await unzip(out.blob)).sort()).toEqual(["Book (2)/A.json", "book/A.csv", "note.txt"]);
+  });
+});

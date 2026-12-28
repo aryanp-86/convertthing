@@ -1,4 +1,5 @@
 import type { DataFormat } from "./data-plan";
+import type { SheetSource, SheetTarget } from "./spreadsheet-plan";
 import type { DocFormat, DocTarget } from "./document-plan";
 export type ImageFormat =
   | "png"
@@ -34,11 +35,13 @@ export const ENGINE_CRASH_MESSAGE = "The image engine crashed. Try again.";
 
 export class ConvertError extends Error {
   readonly code: ConvertErrorCode;
+  readonly detail?: string;
 
-  constructor(code: ConvertErrorCode, message: string) {
+  constructor(code: ConvertErrorCode, message: string, detail?: string) {
     super(message);
     this.name = "ConvertError";
     this.code = code;
+    if (detail !== undefined) this.detail = detail;
   }
 }
 
@@ -92,3 +95,12 @@ export const DATA_ENGINE_CRASH_MESSAGE = "The data engine crashed. Try again.";
 
 export const DOC_ENGINE_LOAD_MESSAGE = "Couldn't load the document engine. Check your connection and try again.";
 export const DOC_ENGINE_CRASH_MESSAGE = "The document engine crashed. Try again.";
+
+export type SheetWorkerRequest = { type: "convert"; id: number; bytes: ArrayBuffer; from: SheetSource; to: SheetTarget; title: string };
+
+export type SheetWorkerResponse =
+  | { type: "done"; id: number; files: { name: string; bytes: ArrayBuffer; mime: string }[]; notes: string[]; warnings: string[] }
+  | { type: "error"; id: number; code: ConvertErrorCode; message: string; detail?: string; fatal?: boolean };
+
+export const SHEET_ENGINE_LOAD_MESSAGE = "Couldn't load the spreadsheet engine. Check your connection and try again.";
+export const SHEET_ENGINE_CRASH_MESSAGE = "The spreadsheet engine crashed. Try again.";

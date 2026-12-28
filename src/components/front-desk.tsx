@@ -6,13 +6,15 @@ import { DATA_TARGETS, sharedDataTargets, type DataFormat } from "@/lib/convert/
 import { DOC_TARGETS, sharedDocTargets, type DocFormat, type DocTarget } from "@/lib/convert/document-plan";
 import { convertDocument } from "@/lib/convert/document-engine";
 import { convert, preload } from "@/lib/convert/engine";
+import { convertSpreadsheet } from "@/lib/convert/spreadsheet-engine";
+import { SHEET_TARGETS, sharedSheetTargets, type SheetFormat, type SheetTarget } from "@/lib/convert/spreadsheet-plan";
 import { LEGACY_MEDIA_EXTENSIONS, producibleTargets, sharedProducible, type MediaFormat, type MediaSourceInfo, type MediaTarget } from "@/lib/convert/media-plan";
 import { convertMedia } from "@/lib/convert/media-engine";
 import { probeMedia } from "@/lib/convert/media-probe";
 import { mapPool } from "@/lib/convert/pool";
 import { buildDownload, outputBytes, outputName, saveBlob, type Output } from "@/lib/convert/package";
 import type { ConvertError, ImageFormat, TargetFormat } from "@/lib/convert/protocol";
-import { isDataExtension, sniffData, sniffDocument, sniffImage } from "@/lib/convert/sniff";
+import { isDataExtension, sniffData, sniffDocument, sniffImage, sniffSpreadsheet } from "@/lib/convert/sniff";
 import { readZipDirectory } from "@/lib/convert/zip";
 import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetExt, targetLabel, targetsFor, type FileKind } from "@/lib/formats";
 import { exception, log, now, sessionId, track } from "@/lib/analytics";
@@ -25,7 +27,7 @@ type Item = {
   file: File;
   ext: string;
   kind: FileKind;
-  source: ImageFormat | MediaFormat | DocFormat | DataFormat | null;
+  source: ImageFormat | MediaFormat | DocFormat | DataFormat | SheetFormat | null;
   media?: MediaSourceInfo;
   targets: string[];
   target: string;
@@ -56,6 +58,7 @@ const BAD_IMAGE = "Not a readable image";
 const BAD_MEDIA = "Not a readable media file";
 const BAD_DOC = "Not a readable document";
 const BAD_DATA = "Not a readable data file";
+const BAD_SHEET = "Not a readable spreadsheet";
 const ZIP_TAIL = 256 * 1024;
 const DOC_EXTENSIONS = new Set(["pdf", "docx", "txt", "md", "markdown", "html", "htm"]);
 
@@ -73,16 +76,23 @@ async function buildItem(file: File, id: string): Promise<Item> {
   }
   const isZip = head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
   const tail = isZip ? new Uint8Array(await file.slice(Math.max(0, file.size - ZIP_TAIL)).arrayBuffer()) : null;
-  const doc = sniffDocument(head, ext, file.type, tail ? readZipDirectory(tail, file.size) : null);
+  const zipDirectory = tail ? readZipDirectory(tail, file.size) : null;
+  const doc = sniffDocument(head, ext, file.type, zipDirectory);
   if (doc) {
     const targets = DOC_TARGETS[doc];
     return { ...base, ext: doc, kind: "document", source: doc, targets, target: targets[0] };
+  }
+  const sheet = sniffSpreadsheet(head, ext, zipDirectory);
+  if (sheet) {
+    const targets = SHEET_TARGETS[sheet];
+    return { ...base, ext: sheet, kind: "spreadsheet", source: sheet, targets, target: targets[0] };
   }
   const data = sniffData(head, ext, file.type);
   if (data) {
     const targets = DATA_TARGETS[data];
     return { ...base, ext: data, kind: "data", source: data, targets, target: targets[0] };
   }
+  if (ext === "xlsx" || ext === "ods") return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_SHEET };
   if (isDataExtension(ext)) return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_DATA };
   if (DOC_EXTENSIONS.has(ext)) return { ...base, kind: "other", targets: [], target: "", status: "failed", error: BAD_DOC };
   if (LEGACY_MEDIA_EXTENSIONS.has(ext)) return { ...base, kind, targets: [], target: "" };
@@ -97,8 +107,8 @@ async function buildItem(file: File, id: string): Promise<Item> {
   return { ...base, kind, targets: [], target: "" };
 }
 
-const isBad = (i: Item) => i.status === "failed" && (i.error === BAD_IMAGE || i.error === BAD_MEDIA || i.error === BAD_DOC || i.error === BAD_DATA) && i.source === null;
-const SUPPORTED: FileKind[] = ["image", "video", "audio", "document", "data"];
+const isBad = (i: Item) => i.status === "failed" && (i.error === BAD_IMAGE || i.error === BAD_MEDIA || i.error === BAD_DOC || i.error === BAD_DATA || i.error === BAD_SHEET) && i.source === null;
+const SUPPORTED: FileKind[] = ["image", "video", "audio", "document", "spreadsheet", "data"];
 const canRun = (i: Item) => SUPPORTED.includes(i.kind) && i.source !== null && i.targets.length > 0;
 const isComingSoon = (i: Item) => !canRun(i) && !isBad(i);
 
@@ -122,6 +132,7 @@ function sharedKindOf(list: Item[]): FileKind | null {
 function sharedTargetsOf(list: Item[], kind: FileKind | null): string[] {
   if (!kind || !SUPPORTED.includes(kind)) return [];
   if (kind === "document") return sharedDocTargets(list.filter(canRun).map((i) => ({ source: i.source as DocFormat })));
+  if (kind === "spreadsheet") return sharedSheetTargets(list.filter(canRun).map((i) => ({ source: i.source as SheetFormat })));
   if (kind === "data") return sharedDataTargets(list.filter(canRun).map((i) => ({ source: i.source as DataFormat })));
   const infos = list.filter((i) => canRun(i) && i.media).map((i) => i.media!);
   return sharedProducible(infos, kindTargets(kind))
@@ -407,6 +418,15 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           if (item.kind === "image") {
             const blob = await convert(item.file, item.source as ImageFormat, to as TargetFormat);
             output = { name: outputName(item.file.name, to), format: targetExt(to), blob };
+          } else if (item.kind === "spreadsheet" || (item.kind === "data" && (to === "xlsx" || to === "ods"))) {
+            const from = item.kind === "data" ? "csv" : (item.source as SheetFormat);
+            const result = await convertSpreadsheet(item.file, from, to as SheetTarget);
+            if (result.warnings.length) log.info("spreadsheet writer warnings", { ...common, warnings: result.warnings });
+            note = result.notes.join(", ") || undefined;
+            output =
+              result.files.length === 1
+                ? { name: outputName(item.file.name, to), format: to, blob: result.files[0].blob }
+                : { name: outputName(item.file.name, to).replace(/\.[^.]*$/, ""), format: to, files: result.files };
           } else if (item.kind === "data") {
             const blob = await convertDataFile(item.file, item.source as DataFormat, to as DataFormat);
             output = { name: outputName(item.file.name, to), format: to, blob };
@@ -440,11 +460,12 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           const message = (error as ConvertError).message || "Conversion failed";
           const raw = (error as Partial<ConvertError>).code;
           const code = raw ?? "unknown";
+          const detail = (error as Partial<ConvertError>).detail;
           const duration_ms = Math.round(now() - started);
           const trace_id = sessionId();
-          track("conversion_failed", { ...common, code, message, duration_ms, trace_id });
-          log.error("conversion failed", { ...common, code, message, duration_ms, trace_id });
-          if (raw === undefined || raw === "failed") exception(error, { ...common, code, duration_ms, trace_id });
+          track("conversion_failed", { ...common, code, message, duration_ms, trace_id, ...(detail ? { detail } : {}) });
+          log.error("conversion failed", { ...common, code, message, duration_ms, trace_id, ...(detail ? { detail } : {}) });
+          if (raw === undefined || raw === "failed") exception(error, { ...common, code, duration_ms, trace_id, ...(detail ? { detail } : {}) });
           results.set(item.id, message);
           setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: "failed", error: message } : i)));
         }
@@ -609,7 +630,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   }, [deliver, trackPointer, releasePointer]);
 
   useEffect(() => {
-    if (warmed.current || !items.some((i) => canRun(i) && i.kind !== "document" && i.kind !== "data")) return;
+    if (warmed.current || !items.some((i) => canRun(i) && i.kind !== "document" && i.kind !== "data" && i.kind !== "spreadsheet")) return;
     warmed.current = true;
     preload();
   }, [items]);

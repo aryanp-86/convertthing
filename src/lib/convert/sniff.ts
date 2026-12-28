@@ -1,6 +1,7 @@
 import type { DataFormat } from "./data-plan";
 import type { DocFormat } from "./document-plan";
 import type { ImageFormat } from "./protocol";
+import type { SheetFormat } from "./spreadsheet-plan";
 import type { readZipDirectory } from "./zip";
 
 const HEAD = 4096;
@@ -88,4 +89,17 @@ export function sniffDocument(head: Uint8Array, ext: string, mime: string, zip: 
   }
   const format = ext ? TEXT_BY_EXT[ext.toLowerCase()] : TEXT_BY_MIME[mime.toLowerCase().split(";")[0].trim()];
   return format && isUtf8Text(head) ? format : null;
+}
+
+const CFB = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+const ODS_MIME = "application/vnd.oasis.opendocument.spreadsheet";
+
+export function sniffSpreadsheet(head: Uint8Array, ext: string, zip: ReturnType<typeof readZipDirectory>): SheetFormat | null {
+  const lower = ext.toLowerCase();
+  if (startsWith(head, CFB)) return lower === "xlsx" ? "xlsx" : null;
+  if (!startsWith(head, [0x50, 0x4b, 0x03, 0x04])) return null;
+  const names = new Set(zip?.map((e) => e.name));
+  if (names.has("xl/workbook.xml") || names.has("xl/workbook.bin")) return "xlsx";
+  if (ascii(head, 30, 8) === "mimetype" && ascii(head, 38, ODS_MIME.length) === ODS_MIME) return "ods";
+  return !zip && (lower === "xlsx" || lower === "ods") ? lower : null;
 }

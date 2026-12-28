@@ -39,6 +39,10 @@ Conversion runs in the browser. `src/lib/convert/` holds the magic-byte sniffer,
 
 Documents use the same pattern. `document-read.ts`, `docx-read.ts` and `pdf-text.ts` turn pdf, docx, txt, md and html into a shared `Doc` model, and `document-write.ts`, `docx-write.ts` and `pdf-write.ts` write it back out. `document.worker.ts` loads each of those on demand, and `document-engine.ts` is its main-thread queue. pdf.js runs the legacy build with a fake worker inside our worker. `scripts/copy-vendor.mjs` copies the pdf.js assets and Roboto into the git-ignored `public/vendor/` before `dev` and `build`. Hindi text from PDFs goes through `devanagari.ts`.
 
+## Spreadsheet conversion
+
+Spreadsheets use the same pattern, on top of the `sheetthing` package (a `file:../sheetthing` dependency, because Turbopack can't resolve a symlink outside the project root, so rebuild sheetthing and run `pnpm install` to refresh the copy). `spreadsheet-plan.ts` has the formats, targets and limits. `spreadsheet-convert.ts` is pure: it reads xlsx and ods through sheetthing, skips hidden and empty sheets for csv, json, yaml and the document targets, builds a `Doc` for pdf, html and docx, types CSV cells for csv to xlsx and ods, and maps `SheetError` to `ConvertError`. `spreadsheet.worker.ts` runs it and loads the pdf and docx writers on demand. `pdf-fonts.ts` holds the font loading that the document and spreadsheet workers share. `spreadsheet-engine.ts` is the main-thread queue with a 120 s timeout. xlsx and ods input is capped at 100 MB, csv input at 10 MB, and pdf, html and docx output refuses sheets over 5,000 rows or 30 columns. A workbook with several selected sheets becomes a folder of files in the zip. `sniffSpreadsheet` in `sniff.ts` detects xlsx (and encrypted or xlsb files by their container) and ods by its mimetype entry.
+
 ## Analytics
 
 posthog-js is set up in `src/instrumentation-client.ts`. The gate and the `track` and `log` helpers are in `src/lib/analytics.ts`. It runs in production builds only, and only when `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` is set.

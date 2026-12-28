@@ -28,7 +28,7 @@ const TARGETS: Record<FileKind, string[]> = {
   video: ["mp4", "webm", "mov", "mkv", "gif", "mp3"],
   audio: ["mp3", "wav", "ogg", "flac", "aac", "m4a"],
   document: ["pdf", "docx", "html", "md", "txt", "png", "jpg", "webp"],
-  spreadsheet: ["xlsx", "csv", "ods", "pdf"],
+  spreadsheet: ["csv", "xlsx", "ods", "json", "yaml", "pdf", "html", "docx"],
   presentation: ["pptx", "odp", "pdf"],
   data: ["json", "yaml", "csv"],
   archive: ["zip", "tar", "gz", "7z"],

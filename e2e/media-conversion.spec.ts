@@ -1,4 +1,4 @@
-import { addFiles, bytesOf, convertAndDownload, expect, openApp, pick, row, sniff, status, test, unzip } from "./helpers";
+import { addFiles, bytesOf, convertAndDownload, expect, openApp, payload, pick, row, sniff, status, test, unzip } from "./helpers";
 
 test.describe("audio conversion", () => {
   test("lists the audio targets for a wav file", async ({ page }) => {
@@ -86,8 +86,9 @@ test.describe("mixed batches", () => {
 
   test("converts supported files and leaves an unsupported one out of the run", async ({ page }) => {
     await openApp(page);
-    await addFiles(page, "sample.png", "sheet.xlsx");
-    await expect(row(page, "sheet.xlsx")).toContainText("Coming soon");
+    await addFiles(page, "sample.png");
+    await page.locator('input[type="file"]').setInputFiles(payload("notes.txt", "deck.pptx"));
+    await expect(row(page, "deck.pptx")).toContainText("Coming soon");
     await pick(page, "Convert sample.png to", "bmp");
     const download = await convertAndDownload(page);
     expect(download.suggestedFilename()).toBe("sample.bmp");

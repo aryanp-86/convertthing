@@ -1,8 +1,12 @@
 import type { TargetFormat } from "./protocol";
 
-export type Output = { name: string; format: string; blob: Blob } | { name: string; format: string; pages: Blob[] };
+export type Output =
+  | { name: string; format: string; blob: Blob }
+  | { name: string; format: string; pages: Blob[] }
+  | { name: string; format: string; files: { name: string; blob: Blob }[] };
 
-export const outputBytes = (o: Output) => ("pages" in o ? o.pages.reduce((n, p) => n + p.size, 0) : o.blob.size);
+export const outputBytes = (o: Output) =>
+  "pages" in o ? o.pages.reduce((n, p) => n + p.size, 0) : "files" in o ? o.files.reduce((n, f) => n + f.blob.size, 0) : o.blob.size;
 
 const STORE = new Set(["png", "jpg", "jpeg", "webp", "avif", "gif", "ico", "pdf", "docx", "mp4", "mov", "mkv", "webm", "ogg", "mp3", "aac", "m4a", "flac"]);
 
@@ -72,16 +76,20 @@ const pageName = (n: number, count: number, ext: string) => `page-${String(n).pa
 export async function buildDownload(outputs: Output[]): Promise<{ blob: Blob; filename: string }> {
   if (outputs.length === 1) {
     const [only] = outputs;
-    if (!("pages" in only)) return { blob: only.blob, filename: safeName(only.name) };
-    if (only.pages.length === 1) return { blob: only.pages[0], filename: safeName(`${only.name}.${only.format}`) };
+    if ("blob" in only) return { blob: only.blob, filename: safeName(only.name) };
+    if ("pages" in only && only.pages.length === 1) return { blob: only.pages[0], filename: safeName(`${only.name}.${only.format}`) };
   }
   const { Zip, ZipDeflate, ZipPassThrough } = await import("fflate");
   const names = dedupe(outputs.map((o) => safeName(o.name)));
   const single = outputs.length === 1;
   const entries: { path: string; format: string; blob: Blob }[] = [];
   outputs.forEach((o, i) => {
-    if (!("pages" in o)) {
+    if ("blob" in o) {
       entries.push({ path: names[i], format: o.format, blob: o.blob });
+      return;
+    }
+    if ("files" in o) {
+      dedupe(o.files.map((f) => safeName(f.name))).forEach((file, n) => entries.push({ path: `${names[i]}/${file}`, format: o.format, blob: o.files[n].blob }));
       return;
     }
     const dir = single ? "" : `${names[i]}/`;

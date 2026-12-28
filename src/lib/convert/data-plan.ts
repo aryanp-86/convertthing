@@ -1,9 +1,12 @@
-export type DataFormat = "json" | "yaml" | "csv";
+import type { SheetFormat } from "./spreadsheet-plan";
 
-export const DATA_TARGETS: Record<DataFormat, DataFormat[]> = {
+export type DataFormat = "json" | "yaml" | "csv";
+export type DataTarget = DataFormat | SheetFormat;
+
+export const DATA_TARGETS: Record<DataFormat, DataTarget[]> = {
   json: ["yaml", "csv"],
   yaml: ["json", "csv"],
-  csv: ["json", "yaml"],
+  csv: ["json", "yaml", "xlsx", "ods"],
 };
 
 export const DATA_MIME: Record<DataFormat, string> = {
@@ -14,9 +17,9 @@ export const DATA_MIME: Record<DataFormat, string> = {
 
 export const MAX_DATA_BYTES = 10 * 1024 * 1024;
 
-const ORDER: DataFormat[] = ["json", "yaml", "csv"];
+const ORDER: DataTarget[] = ["json", "yaml", "csv", "xlsx", "ods"];
 
-export function sharedDataTargets(items: { source: DataFormat }[]): DataFormat[] {
+export function sharedDataTargets(items: { source: DataFormat }[]): DataTarget[] {
   if (!items.length) return [];
   const candidates = ORDER.filter((t) => items.every((i) => i.source === t || DATA_TARGETS[i.source].includes(t)));
   return candidates.filter((t) => !items.every((i) => i.source === t));

@@ -150,7 +150,7 @@ describe("csv round trip", () => {
 describe("sharedDataTargets", () => {
   it("offers the other two formats", () => {
     expect(sharedDataTargets([{ source: "json" }])).toEqual(["yaml", "csv"]);
-    expect(sharedDataTargets([{ source: "csv" }])).toEqual(["json", "yaml"]);
+    expect(sharedDataTargets([{ source: "csv" }])).toEqual(["json", "yaml", "xlsx", "ods"]);
   });
   it("keeps targets every source reaches", () => {
     expect(sharedDataTargets([{ source: "json" }, { source: "yaml" }])).toEqual(["json", "yaml", "csv"]);

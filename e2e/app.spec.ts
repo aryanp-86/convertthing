@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { addFiles, expect, SIZE, fixture, openApp, row, rows, status, test } from "./helpers";
+import { addFiles, expect, SIZE, fixture, openApp, payload, row, rows, status, test } from "./helpers";
 
 test.describe("front desk", () => {
   test("loads with the headline and an empty converter", async ({ page }) => {
@@ -91,8 +91,8 @@ test.describe("front desk", () => {
 
   test("marks a file with no converter as coming soon and disables Convert", async ({ page }) => {
     await openApp(page);
-    await addFiles(page, "sheet.xlsx");
-    await expect(row(page, "sheet.xlsx")).toContainText("Coming soon");
+    await page.locator('input[type="file"]').setInputFiles(payload("notes.txt", "deck.pptx"));
+    await expect(row(page, "deck.pptx")).toContainText("Coming soon");
     await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
   });
 

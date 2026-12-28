@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ImageMagick, initializeImageMagick, MagickColors, MagickFormat } from "@imagemagick/magick-wasm";
-import { sniffData, sniffDocument, sniffImage } from "./sniff";
+import { strToU8, zipSync } from "fflate";
+import { writeOds, writeXlsx } from "sheetthing";
+import { sniffData, sniffDocument, sniffImage, sniffSpreadsheet } from "./sniff";
 import { fixture } from "./test-support";
 import { readZipDirectory } from "./zip";
 
@@ -134,5 +136,46 @@ describe("sniffData", () => {
   });
   it("accepts a BOM", () => {
     expect(sniffData(new Uint8Array([0xef, 0xbb, 0xbf, ...enc("a,b")]), "csv", "")).toBe("csv");
+  });
+});
+
+describe("sniffSpreadsheet", () => {
+  const book = { sheets: [{ name: "S", rows: [["a"]], merges: [], hidden: false }] };
+  const run = (bytes: Uint8Array, ext: string) => sniffSpreadsheet(bytes.subarray(0, 4096), ext, readZipDirectory(bytes, bytes.length));
+
+  it("detects an xlsx zip by its workbook part", () => {
+    expect(run(writeXlsx(book).bytes, "xlsx")).toBe("xlsx");
+    expect(run(writeXlsx(book).bytes, "dat")).toBe("xlsx");
+  });
+  it("detects an xlsb zip so the reader can refuse it", () => {
+    expect(run(zipSync({ "xl/workbook.bin": strToU8("x"), "[Content_Types].xml": strToU8("x") }), "xlsb")).toBe("xlsx");
+  });
+  it("detects an ods by its mimetype even with a wrong extension", () => {
+    const ods = writeOds(book).bytes;
+    expect(run(ods, "ods")).toBe("ods");
+    expect(run(ods, "zip")).toBe("ods");
+    expect(run(ods, "")).toBe("ods");
+  });
+  it("does not take a docx or a plain zip for a spreadsheet", () => {
+    const docx = fixture("sample.docx");
+    expect(run(docx, "docx")).toBeNull();
+    expect(run(docx, "xlsx")).toBeNull();
+    expect(run(zipSync({ "a.txt": strToU8("x") }), "xlsx")).toBeNull();
+  });
+  it("accepts a compound file only with the xlsx extension", () => {
+    const cfb = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]);
+    expect(sniffSpreadsheet(cfb, "xlsx", null)).toBe("xlsx");
+    expect(sniffSpreadsheet(cfb, "xls", null)).toBeNull();
+    expect(sniffSpreadsheet(cfb, "", null)).toBeNull();
+  });
+  it("falls back to the extension when the zip directory is unreadable", () => {
+    const zipHead = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]);
+    expect(sniffSpreadsheet(zipHead, "ods", null)).toBe("ods");
+    expect(sniffSpreadsheet(zipHead, "xlsx", null)).toBe("xlsx");
+    expect(sniffSpreadsheet(zipHead, "zip", null)).toBeNull();
+  });
+  it("ignores non-zip bytes", () => {
+    expect(sniffSpreadsheet(enc("a,b\n1,2"), "xlsx", null)).toBeNull();
+    expect(sniffSpreadsheet(fixture("sample.png"), "xlsx", null)).toBeNull();
   });
 });
