@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
-import { Drawables, ImageMagick, initializeImageMagick, type IMagickColor, MagickColors, MagickFormat, MagickImage, MagickImageCollection, MagickReadSettings, Orientation } from "@imagemagick/magick-wasm";
+import { Drawables, ImageMagick, initializeImageMagick, type IMagickColor, MagickColors, MagickFormat, MagickImage, MagickImageCollection, MagickReadSettings, NoiseType, Orientation } from "@imagemagick/magick-wasm";
 import { applyLimits, convertImage, framesToGif } from "./core";
 import { configurationWithPolicy } from "./policy";
 import { ResourceLimits } from "@imagemagick/magick-wasm";
@@ -330,5 +330,35 @@ describe("pixel cache limits", () => {
     } finally {
       applyLimits();
     }
+  });
+});
+
+describe("convertImage quality", () => {
+  let noisy: Uint8Array;
+  beforeAll(() => {
+    noisy = ImageMagick.read(MagickColors.Gray, 96, 96, (image) => {
+      image.addNoise(NoiseType.Random);
+      return image.write(MagickFormat.Png, (d) => d.slice());
+    });
+  });
+  const qualityOf = (bytes: Uint8Array, format: MagickFormat) =>
+    ImageMagick.read(bytes, new MagickReadSettings({ format }), (image) => image.quality);
+  const size = (to: TargetFormat, quality?: number) => convertImage(noisy, "png", to, { quality }).bytes.length;
+
+  it("uses the format default when no quality is given", () => {
+    expect(qualityOf(convertImage(noisy, "png", "jpg").bytes, MagickFormat.Jpeg)).toBe(90);
+  });
+
+  it("writes jpg at the requested quality", () => {
+    expect(qualityOf(convertImage(noisy, "png", "jpg", { quality: 50 }).bytes, MagickFormat.Jpeg)).toBe(50);
+    expect(size("jpg", 50)).toBeLessThan(size("jpg", 95));
+  });
+
+  it("writes webp smaller at lower quality", () => {
+    expect(size("webp", 50)).toBeLessThan(size("webp", 95));
+  });
+
+  it("ignores quality for a png target", () => {
+    expect(Array.from(convertImage(noisy, "png", "png", { quality: 50 }).bytes)).toEqual(Array.from(convertImage(noisy, "png", "png").bytes));
   });
 });

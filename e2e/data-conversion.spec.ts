@@ -67,7 +67,7 @@ test.describe("data conversion", () => {
     await addFiles(page, "sample.json", "sample.yaml");
     await expect(page.getByText("2 data files", { exact: true })).toBeVisible();
     await pick(page, "Convert all files to", "csv");
-    const download = await convertAndDownload(page, "Download zip");
+    const download = await convertAndDownload(page);
     const files = await unzip(download);
     expect(Object.keys(files).sort()).toEqual(["sample (2).csv", "sample.csv"]);
   });
@@ -76,7 +76,7 @@ test.describe("data conversion", () => {
     await openApp(page);
     await addFiles(page, "nested.json");
     await pick(page, "Convert all files to", "csv");
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
     await expect(status(page)).toContainText("Nested data can't be written as CSV");
     await expect(row(page, "nested.json")).toContainText("Nested data can't be written as CSV");
   });
@@ -85,7 +85,7 @@ test.describe("data conversion", () => {
     await openApp(page);
     await addFiles(page, "broken.json");
     await pick(page, "Convert all files to", "yaml");
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
     await expect(row(page, "broken.json")).toContainText("Not valid JSON");
   });
 
@@ -93,7 +93,7 @@ test.describe("data conversion", () => {
     await openApp(page);
     await addFiles(page, "binary.csv");
     await expect(row(page, "binary.csv")).toContainText("Not a readable data file");
-    await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toBeDisabled();
   });
 
   test("keeps xml as coming soon", async ({ page }) => {

@@ -138,7 +138,7 @@ test.describe("spreadsheet formats", () => {
     await openApp(page);
     await addFiles(page, "tall.xlsx");
     await pick(page, "Convert all files to", "pdf");
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
     await expect(status(page)).toContainText("Too big for PDF (over 5,000 rows or 30 columns in a sheet). Try CSV or XLSX.");
   });
 
@@ -193,7 +193,7 @@ test.describe("intake and errors", () => {
     await openApp(page);
     await page.locator('input[type="file"]').setInputFiles(payload("notes.txt", "not-a-sheet.xlsx"));
     await expect(row(page, "not-a-sheet.xlsx")).toContainText("Not a readable spreadsheet");
-    await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toBeDisabled();
   });
 
   test("keeps xls as coming soon", async ({ page }) => {
@@ -201,7 +201,7 @@ test.describe("intake and errors", () => {
     await openApp(page);
     await page.locator('input[type="file"]').setInputFiles({ name: "legacy.xls", mimeType: "application/vnd.ms-excel", buffer: cfb });
     await expect(row(page, "legacy.xls")).toContainText("Coming soon");
-    await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toBeDisabled();
   });
 
   test("reports a password-protected xlsx", async ({ page }) => {
@@ -210,7 +210,7 @@ test.describe("intake and errors", () => {
     await openApp(page);
     await page.locator('input[type="file"]').setInputFiles({ name: "secret.xlsx", mimeType: "application/octet-stream", buffer });
     await pick(page, "Convert all files to", "csv");
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
     await expect(status(page)).toContainText("This spreadsheet is password protected");
   });
 
@@ -226,7 +226,7 @@ test.describe("intake and errors", () => {
     await openApp(page);
     await addFiles(page, "real_excel-fixture.xlsx");
     await pick(page, "Convert all files to", "csv");
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
     await expect(status(page)).toContainText("The spreadsheet engine crashed. Try again.");
     broken = false;
     const download = await convertAndDownload(page);

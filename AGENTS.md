@@ -21,6 +21,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 The shell finds Volta first, and Volta has no pnpm. Prefix commands with `PATH=$HOME/.nvm/versions/node/v22.23.1/bin:/usr/local/bin:$PATH`. That PATH resolves pnpm 10.34.10, installed globally into that nvm Node with `npm install -g pnpm@10.34.10` and pinned by `packageManager` in `package.json`. Homebrew's older pnpm in `/usr/local/bin` comes later on the PATH.
 
 - `pnpm dev` (the local preview runs on port 3490: `pnpm dev --port 3490`)
+  The user runs their own dev server on port 3490. Never kill, restart or start it, and never kill processes by name pattern (`pkill -f next` kills it). Stop only processes you started, by PID.
 - `pnpm test` (Vitest, `src/**/*.test.ts`; conversion tests run the real ImageMagick WASM build in Node)
 - `pnpm test:e2e` (Playwright, `e2e/*.spec.ts`; builds and serves the app on port 3491, first run needs `pnpm exec playwright install chromium firefox webkit`; the document spec also runs in Firefox and WebKit, and WebKit goes through the HTTPS proxy `e2e/https-proxy.mjs` on port 3492)
 - `pnpm lint`
@@ -35,7 +36,7 @@ Husky hooks live in `.husky/`. `pre-commit` runs `pnpm test`. `pre-push` runs `p
 
 ## Image conversion
 
-Conversion runs in the browser. `src/lib/convert/` holds the magic-byte sniffer, the pure `convertImage` function over `@imagemagick/magick-wasm`, the module worker, the main-thread engine (queue, timeout, crash recovery) and the download packaging (fflate zip). Dependency versions are pinned exactly.
+Conversion runs in the browser. `src/lib/convert/` holds the magic-byte sniffer, the pure `convertImage` function over `@imagemagick/magick-wasm`, the module worker, the main-thread engine (queue, timeout, crash recovery) and the download packaging (fflate zip). Dependency versions are pinned exactly. The jpg, webp and avif quality comes from the footer dropdown, the defaults live in `quality.ts`, and the choice is saved per format in localStorage under `quality`. For a single image file under 25 MB that is not already a jpg and targets jpg, `jpg-sizes.ts` encodes each preset quality in the background and shows the size in the dropdown, and Convert reuses the cached encode for the chosen quality. When a run finishes with no failures, the browser downloads the result on its own, and the button then reads "Downloaded" with a check and stays disabled for 3 seconds before it goes back to "Download" or "Download zip". A run with any failure waits for a click on Download.
 
 ## Document conversion
 

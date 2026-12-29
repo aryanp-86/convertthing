@@ -8,7 +8,7 @@ test.describe("front desk", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hand your file to the front desk.");
     await expect(page.getByText("Choose files", { exact: true })).toBeVisible();
     await expect(page.getByRole("list", { name: "Files on the converter" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Convert", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toHaveCount(0);
   });
 
   test("sends the security headers", async ({ page }) => {
@@ -36,7 +36,7 @@ test.describe("front desk", () => {
     await openApp(page);
     await addFiles(page, "sample.png");
     await expect(row(page, "sample.png")).toContainText(SIZE);
-    await expect(page.getByText("1 image", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toContainText("1 file");
     await expect(status(page)).toContainText("Gon put 1 image on the converter. Pick a format.");
     await expect(page.getByRole("combobox", { name: "Convert all files to" })).toHaveText("jpg");
     await expect(page.getByText("Add more files")).toBeVisible();
@@ -93,7 +93,7 @@ test.describe("front desk", () => {
     await openApp(page);
     await page.locator('input[type="file"]').setInputFiles(payload("notes.txt", "deck.pptx"));
     await expect(row(page, "deck.pptx")).toContainText("Coming soon");
-    await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toBeDisabled();
   });
 
   test("rejects an image with unreadable bytes", async ({ page }) => {
@@ -101,7 +101,7 @@ test.describe("front desk", () => {
     await addFiles(page, "broken.png");
     await expect(row(page, "broken.png")).toContainText("Not a readable image");
     await expect(page.getByText("Nothing to convert")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toBeDisabled();
     await expect(status(page)).toContainText("1 file couldn't be read.");
   });
 
@@ -109,6 +109,6 @@ test.describe("front desk", () => {
     await openApp(page);
     await addFiles(page, "sample.png", "broken.png");
     await expect(row(page, "broken.png")).toContainText("Not a readable image");
-    await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toBeEnabled();
   });
 });

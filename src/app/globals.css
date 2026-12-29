@@ -308,7 +308,10 @@
 
 .scene {
   --h: max(calc(100dvh - 2 * var(--hero-pad) + 50px), calc(896px * 837 / 1340));
-  --view-w: max(1340, calc(1340 * tan(atan2(calc(100cqi * 837), calc(var(--h) * 1340)))));
+  --view-w: max(
+    1340,
+    calc(1340 * tan(atan2(calc(100cqi * 837), calc(var(--h) * 1340))))
+  );
   --d: calc(var(--view-w) - 1340);
   --grow: max(0, calc(var(--d) - 268));
   --mx-shift: calc(var(--d) - var(--grow) / 2);
@@ -972,17 +975,30 @@
   color: var(--color-muted);
   line-height: 1.3;
 }
-.panel__count {
-  padding-left: var(--space-xs);
-  font: 600 var(--text-md)/1.3 var(--font-body);
-  color: var(--color-ink);
-}
 .panel__act {
+  flex: 1 1 100%;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-sm);
 }
-.btn__count {
+.btn__done {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  white-space: nowrap;
+}
+.btn__check {
+  flex: none;
+}
+.btn__check path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.btn__label--swap {
   display: none;
 }
 .panel__foot {
@@ -1019,6 +1035,13 @@
     background-color var(--dur-short) var(--ease-out),
     color var(--dur-short) var(--ease-out),
     border-color var(--dur-short) var(--ease-out);
+}
+.select__trigger > span {
+  min-width: 0;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .select__trigger svg {
   flex: none;
@@ -1067,6 +1090,86 @@
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
 }
+.quality {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.quality .select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.quality-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: visible;
+  flex-direction: column;
+  gap: var(--space-xs);
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: var(--space-sm);
+  border: 1.5px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: 0 4px 0 var(--color-lift);
+  color: var(--color-ink);
+  font: 600 var(--text-sm)/1.2 var(--font-body);
+}
+.quality-popup:popover-open {
+  display: flex;
+}
+.quality-popup__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.quality-popup input {
+  width: 10rem;
+  accent-color: var(--color-line);
+  cursor: pointer;
+}
+.quality-popup input:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.quality-popup input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.quality-popup output {
+  flex: none;
+  min-width: 11.5ch;
+  white-space: nowrap;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.quality-popup__size {
+  transition: opacity var(--dur-short) var(--ease-out);
+}
+.quality-popup__size[data-pending] {
+  opacity: 0.45;
+}
+.quality-popup__arrow {
+  position: absolute;
+  left: var(--arrow-x, 50%);
+  width: 12px;
+  height: 12px;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-line);
+  transform: translateX(-50%) rotate(45deg);
+}
+.quality-popup[data-side="top"] .quality-popup__arrow {
+  bottom: -7px;
+  border-top-color: transparent;
+  border-left-color: transparent;
+}
+.quality-popup[data-side="bottom"] .quality-popup__arrow {
+  top: -7px;
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+}
 .panel__act .select__trigger {
   width: 100%;
   min-width: 0;
@@ -1107,9 +1210,11 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--space-sm);
   min-height: 32px;
   padding: 0 var(--space-sm);
   border-radius: 6px;
+  white-space: nowrap;
   font: 600 var(--text-sm)/1 var(--font-body);
   color: var(--color-ink);
   cursor: pointer;
@@ -1449,10 +1554,6 @@
     padding-inline: var(--space-sm);
     font-size: var(--text-sm);
   }
-  .panel__foot {
-    flex-wrap: wrap;
-    row-gap: var(--space-xs);
-  }
   .row .select__trigger {
     min-width: 4.5rem;
   }
@@ -1472,16 +1573,12 @@
   .panel__list {
     gap: 10px;
   }
-  .panel__count,
-  .btn__label--swap {
-    display: none;
+  .panel__act:has(.quality) {
+    grid-template-columns: 1fr 1fr;
+    grid-auto-flow: row;
   }
-  .btn__count {
-    display: inline;
-  }
-  .panel__act {
-    flex: 1 1 100%;
-    justify-content: flex-end;
+  .panel__act .quality {
+    grid-column: 1 / -1;
   }
   .panel__act .btn {
     white-space: normal;

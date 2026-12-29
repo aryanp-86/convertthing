@@ -40,7 +40,7 @@ test.describe("failure notice on a wide screen", () => {
     await expect(note).toBeVisible();
     await note.getByRole("button", { name: "Close" }).click();
     await expect(note).toHaveCount(0);
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
     await expect(note).toBeVisible();
   });
 

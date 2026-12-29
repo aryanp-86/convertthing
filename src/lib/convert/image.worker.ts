@@ -44,7 +44,7 @@ scope.onmessage = async (event) => {
       message.type === "gif-frames"
         ? framesToGif(message.frames.map((f) => new Uint8Array(f)), message.width, message.height, message.delayCs)
         : (applyLimits(message.lowMemory),
-          convertImage(new Uint8Array(message.bytes), message.from, message.to, { maxTotalPixels: message.maxTotalPixels, title: message.title }));
+          convertImage(new Uint8Array(message.bytes), message.from, message.to, { maxTotalPixels: message.maxTotalPixels, title: message.title, quality: message.quality }));
     const buffer = bytes.buffer as ArrayBuffer;
     scope.postMessage({ type: "done", id, bytes: buffer, mime }, [buffer]);
   } catch (error) {

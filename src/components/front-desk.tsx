@@ -11,13 +11,25 @@ import { SHEET_TARGETS, sharedSheetTargets, type SheetFormat, type SheetTarget }
 import { LEGACY_MEDIA_EXTENSIONS, producibleTargets, sharedProducible, type MediaFormat, type MediaSourceInfo, type MediaTarget } from "@/lib/convert/media-plan";
 import { convertMedia } from "@/lib/convert/media-engine";
 import { probeMedia } from "@/lib/convert/media-probe";
+import { JpgSizes } from "@/lib/convert/jpg-sizes";
 import { mapPool } from "@/lib/convert/pool";
+import {
+  effectiveQuality,
+  isQualityTarget,
+  parseQuality,
+  QUALITY_PRESETS,
+  QUALITY_STORAGE_KEY,
+  serializeQuality,
+  type QualitySettings,
+  type QualityTarget,
+} from "@/lib/convert/quality";
 import { buildDownload, outputBytes, outputName, saveBlob, type Output } from "@/lib/convert/package";
 import type { ConvertError, ImageFormat, TargetFormat } from "@/lib/convert/protocol";
 import { isDataExtension, sniffData, sniffDocument, sniffImage, sniffSpreadsheet } from "@/lib/convert/sniff";
 import { readZipDirectory } from "@/lib/convert/zip";
 import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetExt, targetLabel, targetsFor, type FileKind } from "@/lib/formats";
 import { exception, log, now, sessionId, track } from "@/lib/analytics";
+import { CustomQuality } from "./custom-quality";
 import { FormatSelect } from "./format-select";
 import { ALERT_BUBBLE, BASE_W, BUBBLE, DESK_PANEL, FLOOR_DY, gazeVars, layout, OfficeScene, SIGN, type Pose, type Spot } from "./office-scene";
 
@@ -125,6 +137,23 @@ async function buildAndReport(file: File, id: string): Promise<Item> {
 const clearRun = (i: Item): Item =>
   isBad(i) ? i : { ...i, status: "idle", error: undefined, output: undefined, progress: undefined, note: undefined };
 
+function readStoredQuality(): QualitySettings {
+  if (typeof window === "undefined") return parseQuality(null);
+  try {
+    return parseQuality(localStorage.getItem(QUALITY_STORAGE_KEY));
+  } catch {
+    return parseQuality(null);
+  }
+}
+
+const SIZE_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
+const SIZE_DEBOUNCE_MS = 300;
+const DOWNLOADED_MS = 3000;
+
+type SizeState = { owner: Blob | null; map: Record<number, number | null> };
+
+const QUALITY_OPTIONS = [...QUALITY_PRESETS.map(String), "custom"];
+
 function sharedKindOf(list: Item[]): FileKind | null {
   return list.length > 0 && list.every((i) => i.kind === list[0].kind) ? list[0].kind : null;
 }
@@ -215,6 +244,13 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const [download, setDownload] = useState<Download | null>(null);
   const [failure, setFailure] = useState<{ traceId?: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [quality, setQuality] = useState<QualitySettings>(readStoredQuality);
+  const [sizeState, setSizeState] = useState<SizeState>({ owner: null, map: {} });
+  const sizer = useRef<JpgSizes | null>(null);
+  const qualityTrigger = useRef<HTMLButtonElement>(null);
+  const [downloadedFor, setDownloadedFor] = useState<Download | null>(null);
+  const downloadedTimer = useRef(0);
+  const [customFor, setCustomFor] = useState<QualityTarget | null>(null);
 
   useLayoutEffect(() => {
     layRef.current = layout(viewW);
@@ -371,9 +407,18 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     [walk],
   );
 
+  useEffect(() => () => window.clearTimeout(downloadedTimer.current), []);
+
+  const saveDownload = (target: Download) => {
+    saveBlob(target.blob, target.filename);
+    window.clearTimeout(downloadedTimer.current);
+    setDownloadedFor(target);
+    downloadedTimer.current = window.setTimeout(() => setDownloadedFor(null), DOWNLOADED_MS);
+  };
+
   const pull = async () => {
     if (download) {
-      saveBlob(download.blob, download.filename);
+      saveDownload(download);
       return;
     }
     const jobs = items.filter(canRun).map((item) => ({ item, to: sharedKind ? sharedTarget : item.target }));
@@ -393,10 +438,12 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
         return { ...i, status: "queued", error: undefined, output: undefined };
       }),
     );
+    sizer.current?.cancelExcept(todo.some((j) => j.to === "jpg") ? effectiveQuality(quality.jpg) : null);
     if (todo.some((j) => j.to === "gif")) preload();
     setStatus(sharedKind ? `Converting ${noun(sharedKind, todo.length)} to ${targetLabel(sharedTarget)}.` : `Converting ${plural(todo.length)}.`);
     let ready: Download | null = null;
     let downloadFailed = false;
+    let autoSave = false;
     try {
       setLook(layRef.current.look.knob);
       setPose("lever");
@@ -416,7 +463,12 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           let output: Output;
           let note: string | undefined;
           if (item.kind === "image") {
-            const blob = await convert(item.file, item.source as ImageFormat, to as TargetFormat);
+            const cached = to === "jpg" && item.file === sizeFile ? sizer.current?.blob(effectiveQuality(quality.jpg)) : undefined;
+            let blob: Blob | undefined;
+            if (cached) blob = await cached.catch(() => undefined);
+            blob ??= await convert(item.file, item.source as ImageFormat, to as TargetFormat, {
+              quality: sharedKind === "image" && isQualityTarget(to) ? effectiveQuality(quality[to]) : undefined,
+            });
             output = { name: outputName(item.file.name, to), format: targetExt(to), blob };
           } else if (item.kind === "spreadsheet" || (item.kind === "data" && (to === "xlsx" || to === "ods"))) {
             const from = item.kind === "data" ? "csv" : (item.source as SheetFormat);
@@ -501,6 +553,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           reason ||= "Couldn't build the download";
         }
       }
+      autoSave = ready !== null && failed === 0 && !downloadFailed;
       const parts = [
         converted && `${converted} converted`,
         skipped && `${skipped} skipped`,
@@ -531,6 +584,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setLook(layRef.current.look.screen);
       await wait(ms(320));
       setDownload(ready);
+      if (autoSave && ready) saveDownload(ready);
       convertingRef.current = false;
       setConverting(false);
       if (run.current === token) {
@@ -654,9 +708,12 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
   const allDone = sharedKind !== null && items.every((i) => ownFormat(i.ext) === sharedTarget);
   const canConvert = sharedKind ? sharedTargets.length > 0 && !allDone && items.some(canRun) : items.some(canRun);
   const lock = busy || converting;
+  const downloaded = download !== null && downloadedFor === download;
   const convertLabel = converting
     ? "Converting"
-    : download
+    : downloaded
+      ? "Downloaded"
+      : download
       ? download.count === 1
         ? "Download"
         : "Download zip"
@@ -667,6 +724,72 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     setChosen(value);
     setDownload(null);
     setItems((prev) => prev.map((i) => clearRun(i.targets.includes(value) ? { ...i, target: value } : i)));
+  };
+
+  const qualityTarget: QualityTarget | null = sharedKind === "image" && isQualityTarget(sharedTarget) ? sharedTarget : null;
+
+  if (customFor !== null && (customFor !== qualityTarget || lock)) setCustomFor(null);
+  const closeCustom = useCallback(() => setCustomFor(null), []);
+
+  const sizeItem =
+    items.length === 1 &&
+    items[0].kind === "image" &&
+    canRun(items[0]) &&
+    items[0].source !== "jpg" &&
+    items[0].file.size <= SIZE_PREVIEW_MAX_BYTES
+      ? items[0]
+      : null;
+  const sizeFile = sizeItem?.file ?? null;
+  const sizeSource = sizeItem?.source ?? null;
+  const previewing = sizeFile !== null && qualityTarget === "jpg";
+  const jpgChoice = quality.jpg;
+  const sizes = sizeState.owner === sizeFile ? sizeState.map : {};
+
+  useEffect(() => {
+    if (!sizeFile || !sizeSource) return;
+    const instance = new JpgSizes(
+      (q, signal) => convert(sizeFile, sizeSource as ImageFormat, "jpg", { quality: q, signal }),
+      (q, bytes) => setSizeState((prev) => ({ owner: sizeFile, map: { ...(prev.owner === sizeFile ? prev.map : {}), [q]: bytes } })),
+      (q) => setSizeState((prev) => ({ owner: sizeFile, map: { ...(prev.owner === sizeFile ? prev.map : {}), [q]: null } })),
+    );
+    sizer.current = instance;
+    return () => {
+      instance.dispose();
+      if (sizer.current === instance) sizer.current = null;
+    };
+  }, [sizeFile, sizeSource]);
+
+  useEffect(() => {
+    if (!previewing || lock) return;
+    const effective = effectiveQuality(jpgChoice);
+    const presets: number[] = [...QUALITY_PRESETS];
+    sizer.current?.want(jpgChoice.preset === "custom" ? presets : [effective, ...presets]);
+  }, [previewing, lock, jpgChoice, sizeFile, sizeSource]);
+
+  useEffect(() => {
+    if (!previewing || lock || jpgChoice.preset !== "custom") return;
+    const timer = window.setTimeout(() => sizer.current?.want([jpgChoice.custom]), SIZE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [previewing, lock, jpgChoice, sizeFile, sizeSource]);
+
+  const sizeOf = (q: number): string | null | undefined => {
+    if (!previewing || sizes[q] === null) return undefined;
+    return sizes[q] === undefined ? null : formatBytes(sizes[q]);
+  };
+  const percentWithSize = (q: number): string => {
+    const size = sizeOf(q);
+    return size === undefined ? `${q}%` : `${q}% (${size ?? "…"})`;
+  };
+  const qualityLabel = (option: string) => (option === "custom" ? "Custom" : percentWithSize(Number(option)));
+
+  const changeQuality = (target: QualityTarget, choice: QualitySettings[QualityTarget]) => {
+    const next = { ...quality, [target]: choice };
+    setQuality(next);
+    try {
+      localStorage.setItem(QUALITY_STORAGE_KEY, serializeQuality(next));
+    } catch {}
+    setDownload(null);
+    setItems((prev) => prev.map(clearRun));
   };
 
   const removeButton = (item: Item) => (
@@ -859,30 +982,59 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
               })}
             </ol>
             <div className="panel__foot">
-              <p className="panel__count">
-                {converting
-                  ? `${progress.n} of ${progress.total} done`
-                  : sharedKind
-                    ? noun(sharedKind, items.length)
-                    : plural(items.length)}
-              </p>
               <div className="panel__act">
                 {sharedKind &&
                   (sharedTargets.length > 0 && items.some(canRun) ? (
-                    <FormatSelect
-                      label="Convert all files to"
-                      value={sharedTarget}
-                      options={sharedTargets}
-                      display={targetLabel}
-                      disabled={lock}
-                      onChange={pickShared}
-                    />
+                    <>
+                      {qualityTarget && (
+                        <div className="quality">
+                          <FormatSelect
+                            label="Quality"
+                            value={String(quality[qualityTarget].preset)}
+                            options={QUALITY_OPTIONS}
+                            display={qualityLabel}
+                            valueLabel={quality[qualityTarget].preset === "custom" ? percentWithSize(quality[qualityTarget].custom) : undefined}
+                            triggerRef={qualityTrigger}
+                            onPick={(option) => setCustomFor(option === "custom" ? qualityTarget : null)}
+                            disabled={lock}
+                            onChange={(value) =>
+                              changeQuality(qualityTarget, {
+                                ...quality[qualityTarget],
+                                preset: value === "custom" ? "custom" : Number(value),
+                              })
+                            }
+                          />
+                          <CustomQuality
+                            anchor={qualityTrigger}
+                            open={customFor === qualityTarget}
+                            value={quality[qualityTarget].custom}
+                            size={sizeOf(quality[qualityTarget].custom)}
+                            disabled={lock}
+                            onChange={(custom) => changeQuality(qualityTarget, { preset: "custom", custom })}
+                            onClose={closeCustom}
+                          />
+                        </div>
+                      )}
+                      <FormatSelect
+                        label="Convert all files to"
+                        value={sharedTarget}
+                        options={sharedTargets}
+                        display={targetLabel}
+                        disabled={lock}
+                        onChange={pickShared}
+                      />
+                    </>
                   ) : (
                     <p className="row__none">{allBad ? "Nothing to convert" : "Coming soon"}</p>
                   ))}
-                <button type="button" className="btn btn--primary btn--small" onClick={pull} disabled={lock || !canConvert}>
-                  <span>
+                <button type="button" className="btn btn--primary btn--small" onClick={pull} disabled={lock || !canConvert || downloaded}>
+                  <span className={downloaded ? "btn__done" : undefined}>
                     <span className={converting ? "btn__label--swap" : undefined}>{convertLabel}</span>
+                    {downloaded && (
+                      <svg className="btn__check" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                        <path d="M2.5 7.5l3 3 6-7" />
+                      </svg>
+                    )}
                     {!download && (
                       <span className="btn__count">
                         {" "}

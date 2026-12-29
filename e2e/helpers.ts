@@ -71,18 +71,18 @@ export const row = (page: Page, name: string) => rows(page).filter({ hasText: na
 
 export const status = (page: Page) => page.locator("p[role=status]");
 
-export async function pick(page: Page, label: string, option: string) {
+export async function pick(page: Page, label: string, option: string | RegExp) {
   await page.getByRole("combobox", { name: label }).click();
   await page.getByRole("option", { name: option, exact: true }).click();
   await expect(page.getByRole("combobox", { name: label })).toHaveText(option);
 }
 
-export async function convertAndDownload(page: Page, button: "Download" | "Download zip" = "Download"): Promise<Download> {
-  await page.getByRole("button", { name: "Convert", exact: true }).click();
-  await expect(status(page)).toContainText("Your download is ready");
+export async function convertAndDownload(page: Page): Promise<Download> {
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: button, exact: true }).click();
-  return download;
+  await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
+  const saved = await download;
+  await expect(status(page)).toContainText("Your download is ready");
+  return saved;
 }
 
 export async function bytesOf(download: Download): Promise<Uint8Array> {

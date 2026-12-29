@@ -22,7 +22,7 @@ export type ConvertErrorCode = "unreadable" | "too_large" | "unsupported" | "fai
 
 export type WorkerRequest =
   | { type: "init" }
-  | { type: "convert"; id: number; bytes: ArrayBuffer; from: ImageFormat; to: TargetFormat; maxTotalPixels: number; lowMemory: boolean; title?: string }
+  | { type: "convert"; id: number; bytes: ArrayBuffer; from: ImageFormat; to: TargetFormat; maxTotalPixels: number; lowMemory: boolean; title?: string; quality?: number }
   | GifFramesRequest;
 
 export type WorkerResponse =

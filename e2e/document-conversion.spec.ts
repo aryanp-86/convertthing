@@ -4,9 +4,9 @@ import { addFiles, bytesOf, convertAndDownload, expect, fixture, openApp, payloa
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const HINDI_LINES = readFileSync(fixture("hindi-lines.txt"), "utf8").split("\n").filter(Boolean).map((l) => l.normalize("NFC"));
 
-async function convertTo(page: import("@playwright/test").Page, target: string, button: "Download" | "Download zip" = "Download") {
+async function convertTo(page: import("@playwright/test").Page, target: string) {
   await pick(page, "Convert all files to", target);
-  return convertAndDownload(page, button);
+  return convertAndDownload(page);
 }
 
 test.describe("pdf to images", () => {
@@ -35,7 +35,7 @@ test.describe("pdf to images", () => {
     await openApp(page);
     await page.locator('input[type="file"]').setInputFiles([payload("sample.pdf"), payload("sample.pdf", "second.pdf")]);
     await expect(rows(page)).toHaveCount(2);
-    const download = await convertTo(page, "png", "Download zip");
+    const download = await convertTo(page, "png");
     expect(download.suggestedFilename()).toBe("converted-files.zip");
     expect(Object.keys(await unzip(download)).sort()).toEqual([
       "sample/page-001.png",
@@ -134,7 +134,7 @@ test.describe("batches and labels", () => {
     await page.getByRole("combobox", { name: "Convert all files to" }).click();
     await expect(page.getByRole("option")).toHaveText(["pdf", "docx", "html", "md", "txt"]);
     await page.getByRole("option", { name: "md", exact: true }).click();
-    const files = await unzip(await convertAndDownload(page, "Download zip"));
+    const files = await unzip(await convertAndDownload(page));
     expect(Object.keys(files).sort()).toEqual(["sample (2).md", "sample.md"]);
   });
 
@@ -150,7 +150,7 @@ test.describe("errors", () => {
     await openApp(page);
     await addFiles(page, "encrypted.pdf");
     await pick(page, "Convert all files to", "txt");
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
     await expect(status(page)).toContainText("This PDF is password-protected");
   });
 
@@ -158,7 +158,7 @@ test.describe("errors", () => {
     await openApp(page);
     await addFiles(page, "scanned.pdf");
     await pick(page, "Convert all files to", "txt");
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
     await expect(status(page)).toContainText("No text found. The PDF may be scanned.");
   });
 
@@ -166,7 +166,7 @@ test.describe("errors", () => {
     await openApp(page);
     await addFiles(page, "broken.docx");
     await expect(row(page, "broken.docx")).toContainText("Not a readable document");
-    await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toBeDisabled();
   });
 
   test("recovers after the document engine fails", async ({ page }) => {
@@ -181,10 +181,27 @@ test.describe("errors", () => {
     await openApp(page);
     await addFiles(page, "sample.pdf");
     await pick(page, "Convert all files to", "png");
-    await page.getByRole("button", { name: "Convert", exact: true }).click();
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
     await expect(status(page)).toContainText("The document engine crashed. Try again.");
     broken = false;
     const download = await convertAndDownload(page);
     expect(download.suggestedFilename()).toBe("sample.zip");
+  });
+});
+
+test.describe("auto download with a failure", () => {
+  test("does not download on its own when one file fails", async ({ page }) => {
+    let downloads = 0;
+    page.on("download", () => (downloads += 1));
+    await openApp(page);
+    await addFiles(page, "sample.pdf", "encrypted.pdf");
+    await pick(page, "Convert all files to", "txt");
+    await page.getByRole("button", { name: /^Convert \d+ files?$/ }).click();
+    await expect(status(page)).toContainText("Your download is ready");
+    await page.waitForTimeout(1000);
+    expect(downloads).toBe(0);
+    const manual = page.waitForEvent("download");
+    await page.getByRole("button", { name: /^Download( zip)?$/ }).click();
+    await manual;
   });
 });

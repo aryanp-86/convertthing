@@ -1,17 +1,24 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
-type Props = { value: string; options: string[]; onChange: (v: string) => void; label: string; disabled?: boolean; display?: (option: string) => string };
+type Props = {
+  value: string; options: string[]; onChange: (v: string) => void; label: string; disabled?: boolean; display?: (option: string) => string;
+  valueLabel?: string;
+  onPick?: (option: string) => void;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+};
 
 const GAP = 8;
 const EDGE = 8;
 const PAGE = 5;
 const TYPE_MS = 500;
 
-export function FormatSelect({ value, options, onChange, label, disabled, display = (option) => option }: Props) {
+export function FormatSelect({ value, options, onChange, label, disabled, display = (option) => option, valueLabel, onPick, triggerRef: externalRef }: Props) {
+  const labels = options.map(display).join("\n");
   const listId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const ownRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = externalRef ?? ownRef;
   const listRef = useRef<HTMLUListElement>(null);
   const typed = useRef({ text: "", timer: 0 });
   const [openState, setOpen] = useState(false);
@@ -29,7 +36,9 @@ export function FormatSelect({ value, options, onChange, label, disabled, displa
   const close = () => setOpen(false);
   const choose = (i: number) => {
     const next = options[i];
-    if (next !== undefined && next !== value) onChange(next);
+    if (next === undefined) return;
+    if (next !== value) onChange(next);
+    onPick?.(next);
   };
 
   useLayoutEffect(() => {
@@ -41,10 +50,11 @@ export function FormatSelect({ value, options, onChange, label, disabled, displa
       return;
     }
     list.style.maxHeight = "";
-    list.showPopover();
+    if (!list.matches(":popover-open")) list.showPopover();
     const t = trigger.getBoundingClientRect();
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const width = Math.max(t.width, 9 * rem);
+    list.style.width = "max-content";
+    const width = Math.min(Math.max(t.width, 9 * rem, list.offsetWidth), window.innerWidth - 2 * EDGE);
     const natural = Math.min(list.scrollHeight, 18 * rem);
     const vh = window.innerHeight;
     const below = vh - t.bottom - GAP - EDGE;
@@ -56,7 +66,7 @@ export function FormatSelect({ value, options, onChange, label, disabled, displa
     list.style.width = `${width}px`;
     list.style.left = `${Math.max(EDGE, Math.min(t.left, window.innerWidth - EDGE - width))}px`;
     list.style.top = `${placeBelow ? t.bottom + GAP : t.top - GAP - height}px`;
-  }, [open]);
+  }, [open, labels, triggerRef]);
 
   useEffect(() => {
     if (!open) return;
@@ -85,7 +95,7 @@ export function FormatSelect({ value, options, onChange, label, disabled, displa
       document.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", close);
     };
-  }, [open]);
+  }, [open, triggerRef]);
 
   useEffect(() => {
     const state = typed.current;
@@ -172,7 +182,7 @@ export function FormatSelect({ value, options, onChange, label, disabled, displa
         onKeyDown={onKeyDown}
         onBlur={close}
       >
-        <span>{display(value)}</span>
+        <span>{valueLabel ?? display(value)}</span>
         <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1 1l4 4 4-4" />
         </svg>

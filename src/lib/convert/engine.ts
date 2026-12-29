@@ -12,6 +12,7 @@ type Job = {
   from?: ImageFormat;
   to?: TargetFormat;
   gif?: GifJob;
+  quality?: number;
   signal?: AbortSignal;
   resolve: (blob: Blob) => void;
   reject: (error: ConvertError) => void;
@@ -82,7 +83,7 @@ async function pump() {
     const lowMemory = typeof navigator !== "undefined" && ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
     const maxTotalPixels = lowMemory ? LOW_MEMORY_MAX_PIXELS : DEFAULT_MAX_PIXELS;
     const title = job.file instanceof File ? job.file.name.replace(/\.[^.]*$/, "") : undefined;
-    const request: WorkerRequest = { type: "convert", id: job.id, bytes, from: job.from!, to: job.to!, maxTotalPixels, lowMemory, title };
+    const request: WorkerRequest = { type: "convert", id: job.id, bytes, from: job.from!, to: job.to!, maxTotalPixels, lowMemory, title, quality: job.quality };
     spawn().postMessage(request, [bytes]);
   } catch {
     crash("Couldn't read the file");
@@ -95,10 +96,15 @@ export function preload() {
   spawn().postMessage(request);
 }
 
-export function convert(file: Blob, from: ImageFormat, to: TargetFormat, signal?: AbortSignal): Promise<Blob> {
+export function convert(
+  file: Blob,
+  from: ImageFormat,
+  to: TargetFormat,
+  { quality, signal }: { quality?: number; signal?: AbortSignal } = {},
+): Promise<Blob> {
   if (file.size > MAX_BYTES) return Promise.reject(new ConvertError("too_large", "Over 100 MB"));
   return new Promise<Blob>((resolve, reject) => {
-    queue.push({ id: nextId++, file, from, to, signal, resolve, reject });
+    queue.push({ id: nextId++, file, from, to, quality, signal, resolve, reject });
     pump();
   });
 }

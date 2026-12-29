@@ -65,7 +65,7 @@ test.describe("video conversion", () => {
     await openApp(page);
     await page.locator('input[type="file"]').setInputFiles({ name: "broken.mp4", mimeType: "video/mp4", buffer: Buffer.from("not a video") });
     await expect(row(page, "broken.mp4")).toContainText("Not a readable media file");
-    await expect(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toBeDisabled();
   });
 });
 
@@ -73,12 +73,12 @@ test.describe("mixed batches", () => {
   test("converts an image and an audio file, each to its own format", async ({ page }) => {
     await openApp(page);
     await addFiles(page, "sample.png", "sample.wav");
-    await expect(page.getByText("2 files", { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toContainText("2 files");
     await expect(page.getByRole("combobox", { name: "Convert all files to" })).toHaveCount(0);
     await expect(status(page)).toContainText("Pick a format for each.");
     await pick(page, "Convert sample.png to", "webp");
     await pick(page, "Convert sample.wav to", "flac");
-    const files = await unzip(await convertAndDownload(page, "Download zip"));
+    const files = await unzip(await convertAndDownload(page));
     expect(Object.keys(files).sort()).toEqual(["sample.flac", "sample.webp"]);
     expect(sniff(files["sample.webp"])).toBe("webp");
     expect(sniff(files["sample.flac"])).toBe("flac");

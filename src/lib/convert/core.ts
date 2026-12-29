@@ -13,6 +13,7 @@ import {
 } from "@imagemagick/magick-wasm";
 import { DEFAULT_MAX_PIXELS } from "./limits";
 import { ConvertError, type ImageFormat, type SvgTarget, type TargetFormat } from "./protocol";
+import { DEFAULT_QUALITY, isQualityTarget } from "./quality";
 import { embedSvg, SVG_MIME, TRACE_MAX_SIDE, traceSvg } from "./svg-write";
 
 const READ: Record<ImageFormat, MagickFormatName> = {
@@ -41,7 +42,6 @@ const WRITE: Record<Exclude<TargetFormat, SvgTarget>, { format: MagickFormatName
   pdf: { format: MagickFormat.Pdf, mime: "application/pdf" },
 };
 
-const QUALITY: Partial<Record<TargetFormat, number>> = { jpg: 88, webp: 85, avif: 65 };
 const MULTI = new Set<TargetFormat>(["gif", "webp", "tiff", "pdf"]);
 const ICO_MAX = 256;
 
@@ -84,7 +84,7 @@ function toConvertError(error: unknown): ConvertError {
 
 const PDF_AUTHOR = "convertthing";
 
-function prepare(image: IMagickImage, to: TargetFormat, title = "") {
+function prepare(image: IMagickImage, to: TargetFormat, title = "", quality?: number) {
   image.autoOrient();
   if (to === "pdf") {
     image.settings.setDefine(MagickFormat.Pdf, "title", title);
@@ -98,8 +98,7 @@ function prepare(image: IMagickImage, to: TargetFormat, title = "") {
   if (to === "ico" && (image.width > ICO_MAX || image.height > ICO_MAX)) {
     image.resize(new MagickGeometry(ICO_MAX, ICO_MAX));
   }
-  const quality = QUALITY[to];
-  if (quality) image.quality = quality;
+  if (isQualityTarget(to)) image.quality = quality ?? DEFAULT_QUALITY[to];
 }
 
 
@@ -136,7 +135,7 @@ export function convertImage(
   input: Uint8Array,
   from: ImageFormat,
   to: TargetFormat,
-  options: { maxTotalPixels?: number; title?: string } = {},
+  options: { maxTotalPixels?: number; title?: string; quality?: number } = {},
 ): { bytes: Uint8Array; mime: string } {
   try {
     const settings = new MagickReadSettings({ format: READ[from] });
@@ -152,14 +151,14 @@ export function convertImage(
     if (MULTI.has(to)) {
       return ImageMagick.readCollection(input, settings, (images) => {
         if (images.length > 1 && (to === "gif" || to === "webp")) images.coalesce();
-        for (const image of images) prepare(image, to, options.title);
+        for (const image of images) prepare(image, to, options.title, options.quality);
         return images.write(target.format, (data) => ({ bytes: data.slice(), mime: target.mime }));
       });
     }
     settings.frameIndex = 0;
     settings.frameCount = 1;
     return ImageMagick.read(input, settings, (image) => {
-      prepare(image, to, options.title);
+      prepare(image, to, options.title, options.quality);
       return image.write(target.format, (data) => ({ bytes: data.slice(), mime: target.mime }));
     });
   } catch (error) {
