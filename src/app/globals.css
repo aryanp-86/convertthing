@@ -9,13 +9,31 @@
 @import "./tokens.css";
 @import "./base.css" layer(base);
 
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+button,
+a,
+label.stamp,
+[role="option"] {
+  touch-action: manipulation;
+}
+.select__trigger,
+.select__option,
+.row__remove,
+.alert__copy,
+.alert__close {
+  user-select: none;
+}
 .container {
   max-width: var(--container);
 }
 .hero {
   container-type: inline-size;
   --hero-pad: calc(var(--space-lg) + 44px + var(--space-sm));
-  min-height: 100dvh;
+  min-height: 100svh;
   display: grid;
   align-content: safe center;
   gap: var(--space-xl);
@@ -208,7 +226,7 @@
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .mode-pill:hover {
     background: var(--color-paper-3);
     transform: translateY(-3px);
@@ -226,12 +244,12 @@
     box-shadow: 0 4px 0 var(--color-lift);
   }
 }
-@media (hover: hover) and (prefers-color-scheme: light) {
+@media (hover: hover) and (pointer: fine) and (prefers-color-scheme: light) {
   :root:not([data-mode="dark"]) .mode-pill:hover .mode-pill__label--night {
     color: var(--color-ink);
   }
 }
-@media (hover: hover) and (prefers-color-scheme: dark) {
+@media (hover: hover) and (pointer: fine) and (prefers-color-scheme: dark) {
   :root:not([data-mode="light"]) .mode-pill:hover .mode-pill__label--day {
     color: var(--color-ink);
   }
@@ -277,7 +295,7 @@
   min-height: 44px;
   padding: 0 var(--space-md);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .btn:hover:not(:disabled) {
     border-color: var(--color-line);
     background: var(--color-line);
@@ -307,7 +325,7 @@
 }
 
 .scene {
-  --h: max(calc(100dvh - 2 * var(--hero-pad) + 50px), calc(896px * 837 / 1340));
+  --h: max(calc(100svh - 2 * var(--hero-pad) + 50px), calc(896px * 837 / 1340));
   --view-w: max(
     1340,
     calc(1340 * tan(atan2(calc(100cqi * 837), calc(var(--h) * 1340))))
@@ -670,7 +688,7 @@
 .stamp--ink {
   --stamp-ink: var(--color-stamp);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .stamp:hover {
     background: var(--stamp-ink);
     color: var(--color-surface);
@@ -801,7 +819,8 @@
   font-size: 0.85em;
   font-weight: 600;
 }
-.alert__copy:active {
+.alert__copy:active,
+.alert__close:active {
   transform: translateY(1px);
 }
 .alert__close {
@@ -828,7 +847,7 @@
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .alert__close:hover {
     background: var(--color-paper);
   }
@@ -1062,7 +1081,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .select__trigger:hover:not(:disabled) {
     border-color: var(--color-line);
     background: var(--color-line);
@@ -1269,7 +1288,8 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.select__option.is-active {
+.select__option.is-active,
+.select__option:active {
   background: var(--color-line);
   color: var(--color-surface);
 }
@@ -1303,7 +1323,7 @@
   stroke-width: 1.8;
   stroke-linecap: round;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .row__remove:hover:not(:disabled) {
     background: var(--color-line);
     color: var(--color-surface);

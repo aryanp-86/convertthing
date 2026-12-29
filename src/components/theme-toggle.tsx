@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { THEME_COLOR } from "@/lib/theme-color";
 
 const QUERY = "(prefers-color-scheme: dark)";
 
@@ -26,6 +27,7 @@ export function ThemeToggle() {
     const next = isNight() ? "light" : "dark";
     const apply = () => {
       document.documentElement.dataset.mode = next;
+      document.querySelectorAll('meta[name="theme-color"]').forEach((tag) => tag.setAttribute("content", THEME_COLOR[next]));
       try {
         localStorage.setItem("mode", next);
       } catch {}

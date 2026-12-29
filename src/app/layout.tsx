@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Rethink_Sans, Special_Elite } from "next/font/google";
 import { Analytics } from "@vercel/analytics/react";
+import { THEME_COLOR } from "@/lib/theme-color";
 import "./globals.css";
 
 const rethink = Rethink_Sans({
@@ -22,6 +23,13 @@ export const metadata: Metadata = {
     "Hand your file to Gon at the front desk and swap it into the format you need.",
 };
 
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: THEME_COLOR.light },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLOR.dark },
+  ],
+};
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -32,7 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var m=localStorage.getItem("mode");if(m==="dark"||m==="light")document.documentElement.dataset.mode=m}catch(e){}})()`,
+            __html: `(function(){try{var m=localStorage.getItem("mode");if(m==="dark"||m==="light"){var d=document.documentElement;d.dataset.mode=m;var f=function(){var c=d.dataset.mode==="dark"?"${THEME_COLOR.dark}":"${THEME_COLOR.light}";var t=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<t.length;i++)t[i].setAttribute("content",c)};f();document.addEventListener("DOMContentLoaded",f);new MutationObserver(f).observe(document.head,{childList:true})}}catch(e){}})()`,
           }}
         />
       </head>
