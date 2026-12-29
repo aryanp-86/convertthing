@@ -10,7 +10,7 @@ export default function Home() {
     <main>
       <ThemeToggle />
       <FrontDesk
-        title="Hand your file to the front desk."
+        title="Hand your file to the front desk"
         lead="Swap your file into whatever format, no cap. Gon keeps it on the low."
       />
       <p className="corner wordmark">

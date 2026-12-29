@@ -817,7 +817,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
 
   const failureBody = failure && (
     <>
-      <p className="alert__text">Uh, oh. Something went wrong.</p>
+      <p className="alert__text">Gon dropped that one. Try again, or copy the trace ID for a bug report</p>
       {failure.traceId && (
         <p className="alert__trace">
           <span className="alert__trace-id">
@@ -910,7 +910,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
 
         {spot === "desk" && !busy && (
           <p key={dragging ? "drag" : "idle"} className="bubble" aria-hidden="true">
-            {dragging ? "Let go, I'll grab it." : "Drop files anywhere, I'll grab them."}
+            {dragging ? "Let go, I've got it" : "I'll grab whatever you drop"}
           </p>
         )}
 
@@ -918,6 +918,12 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           <div className="bubble bubble--alert" role="status">
             {failureBody}
           </div>
+        )}
+
+        {!screenOn && (
+          <p className="panel panel--idle" aria-hidden="true">
+            Takes images, video, audio, documents, spreadsheets and data
+          </p>
         )}
 
         {screenOn && (

@@ -1,6 +1,6 @@
 import { addFiles, expect, openApp, pick, test } from "./helpers";
 
-const MESSAGE = "Uh, oh. Something went wrong.";
+const MESSAGE = "Gon dropped that one. Try again, or copy the trace ID for a bug report";
 
 async function fail(page: import("@playwright/test").Page) {
   await openApp(page);

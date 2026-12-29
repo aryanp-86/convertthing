@@ -5,7 +5,7 @@ test.describe("front desk", () => {
   test("loads with the headline and an empty converter", async ({ page }) => {
     await openApp(page);
     await expect(page).toHaveTitle(/ConvertThing/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hand your file to the front desk.");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hand your file to the front desk");
     await expect(page.getByText("Choose files", { exact: true })).toBeVisible();
     await expect(page.getByRole("list", { name: "Files on the converter" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Convert \d+ files?$/ })).toHaveCount(0);
