@@ -29,6 +29,7 @@ import { isDataExtension, sniffData, sniffDocument, sniffImage, sniffSpreadsheet
 import { readZipDirectory } from "@/lib/convert/zip";
 import { detect, formatBytes, KIND_NOUN, kindTargets, ownFormat, targetExt, targetLabel, targetsFor, type FileKind } from "@/lib/formats";
 import { exception, log, now, sessionId, track } from "@/lib/analytics";
+import { useExit } from "@/lib/use-exit";
 import { CustomQuality } from "./custom-quality";
 import { FormatSelect } from "./format-select";
 import { ALERT_BUBBLE, BASE_W, BUBBLE, DESK_PANEL, FLOOR_DY, gazeVars, layout, OfficeScene, SIGN, type Pose, type Spot } from "./office-scene";
@@ -149,6 +150,7 @@ function readStoredQuality(): QualitySettings {
 const SIZE_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
 const SIZE_DEBOUNCE_MS = 300;
 const DOWNLOADED_MS = 3000;
+const EXIT_MS = 160;
 
 type SizeState = { owner: Blob | null; map: Record<number, number | null> };
 
@@ -444,14 +446,15 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     let ready: Download | null = null;
     let downloadFailed = false;
     let autoSave = false;
-    try {
+    const lever = (async () => {
       setLook(layRef.current.look.knob);
       setPose("lever");
       await wait(ms(280));
       setPose("pull");
       setLeverDown(true);
       await wait(ms(460));
-
+    })();
+    try {
       const results = new Map<string, Output | string>();
       let n = 0;
       let trimmed = 0;
@@ -579,6 +582,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       setFailure({ traceId: noticeTraceId() });
       setStatus("Something went wrong while converting. Try again.");
     } finally {
+      await lever;
       setLeverDown(false);
       setPose("rest");
       setLook(layRef.current.look.screen);
@@ -606,6 +610,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
       return;
     }
     inputRef.current?.focus();
+    if (pendingCount.current > 0) return;
     const token = ++run.current;
     setBusy(true);
     setPose("rest");
@@ -728,7 +733,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
 
   const qualityTarget: QualityTarget | null = sharedKind === "image" && isQualityTarget(sharedTarget) ? sharedTarget : null;
 
-  if (customFor !== null && (customFor !== qualityTarget || lock)) setCustomFor(null);
+  if (customFor !== null && (customFor !== qualityTarget || converting)) setCustomFor(null);
   const closeCustom = useCallback(() => setCustomFor(null), []);
 
   const sizeItem =
@@ -815,13 +820,16 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
     } catch {}
   };
 
-  const failureBody = failure && (
+  const deskBubble = useExit(spot === "desk" && !busy ? (dragging ? "drag" : "idle") : null, EXIT_MS);
+  const failureExit = useExit(failure, EXIT_MS);
+  const shownFailure = failureExit.shown;
+  const failureBody = shownFailure && (
     <>
       <p className="alert__text">Gon dropped that one. Try again, or copy the trace ID for a bug report</p>
-      {failure.traceId && (
+      {shownFailure.traceId && (
         <p className="alert__trace">
           <span className="alert__trace-id">
-            Trace ID: <code>{failure.traceId}</code>
+            Trace ID: <code>{shownFailure.traceId}</code>
           </span>
           <button type="button" className="alert__copy" onClick={copyTrace}>
             {copied ? "Copied" : "Copy"}
@@ -908,26 +916,38 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
           </label>
         </div>
 
-        {spot === "desk" && !busy && (
-          <p key={dragging ? "drag" : "idle"} className="bubble" aria-hidden="true">
-            {dragging ? "Let go, I've got it" : "I'll grab whatever you drop"}
+        {deskBubble.shown && (
+          <p
+            key={deskBubble.shown}
+            className="bubble keep-motion"
+            aria-hidden="true"
+            data-leaving={deskBubble.leaving || undefined}
+            inert={deskBubble.leaving}
+          >
+            {deskBubble.shown === "drag" ? "Let go, I've got it" : "I'll grab whatever you drop"}
           </p>
         )}
 
-        {failure && spot === "machine" && (
-          <div className="bubble bubble--alert" role="status">
+        {shownFailure && spot === "machine" && (
+          <div
+            className="bubble bubble--alert keep-motion"
+            role="status"
+            data-leaving={failureExit.leaving || undefined}
+            aria-hidden={failureExit.leaving || undefined}
+            inert={failureExit.leaving}
+          >
             {failureBody}
           </div>
         )}
 
         {!screenOn && (
-          <p className="panel panel--idle" aria-hidden="true">
+          <p className="panel panel--idle keep-motion" aria-hidden="true">
             Takes images, video, audio, documents, spreadsheets and data
           </p>
         )}
 
         {screenOn && (
-          <div className="panel">
+          <div className="panel keep-motion">
             <ol className="panel__list" aria-label="Files on the converter">
               {items.map((item) => {
                 const done = sharedTarget !== "" && sharedKind !== null && ownFormat(item.ext) === sharedTarget;
@@ -968,7 +988,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                           value={item.target}
                           options={item.targets}
                           display={targetLabel}
-                          disabled={lock}
+                          disabled={converting}
                           onChange={(target) => {
                             setDownload(null);
                             setItems((prev) => prev.map((i) => clearRun(i.id === item.id ? { ...i, target } : i)));
@@ -1002,7 +1022,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                             valueLabel={quality[qualityTarget].preset === "custom" ? percentWithSize(quality[qualityTarget].custom) : undefined}
                             triggerRef={qualityTrigger}
                             onPick={(option) => setCustomFor(option === "custom" ? qualityTarget : null)}
-                            disabled={lock}
+                            disabled={converting}
                             onChange={(value) =>
                               changeQuality(qualityTarget, {
                                 ...quality[qualityTarget],
@@ -1015,7 +1035,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                             open={customFor === qualityTarget}
                             value={quality[qualityTarget].custom}
                             size={sizeOf(quality[qualityTarget].custom)}
-                            disabled={lock}
+                            disabled={converting}
                             onChange={(custom) => changeQuality(qualityTarget, { preset: "custom", custom })}
                             onClose={closeCustom}
                           />
@@ -1026,7 +1046,7 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
                         value={sharedTarget}
                         options={sharedTargets}
                         display={targetLabel}
-                        disabled={lock}
+                        disabled={converting}
                         onChange={pickShared}
                       />
                     </>
@@ -1055,8 +1075,14 @@ export function FrontDesk({ title, lead }: { title: string; lead: string }) {
         )}
       </div>
 
-      {failure && (
-        <div className="toast" role="status">
+      {shownFailure && (
+        <div
+          className="toast keep-motion"
+          role="status"
+          data-leaving={failureExit.leaving || undefined}
+          aria-hidden={failureExit.leaving || undefined}
+          inert={failureExit.leaving}
+        >
           {failureBody}
         </div>
       )}

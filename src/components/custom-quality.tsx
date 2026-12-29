@@ -96,7 +96,7 @@ export function CustomQuality({ anchor, open, value, size, disabled, onChange, o
   }, []);
 
   return (
-    <div ref={popupRef} className="quality-popup" role="dialog" aria-label="Custom quality" popover="manual">
+    <div ref={popupRef} className="quality-popup keep-motion" role="dialog" aria-label="Custom quality" popover="manual">
       <div className="quality-popup__row">
         <input
           ref={inputRef}

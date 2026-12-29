@@ -65,6 +65,7 @@ export function FormatSelect({ value, options, onChange, label, disabled, displa
     list.style.maxHeight = `${height}px`;
     list.style.width = `${width}px`;
     list.style.left = `${Math.max(EDGE, Math.min(t.left, window.innerWidth - EDGE - width))}px`;
+    list.dataset.side = placeBelow ? "bottom" : "top";
     list.style.top = `${placeBelow ? t.bottom + GAP : t.top - GAP - height}px`;
   }, [open, labels, triggerRef]);
 
@@ -190,7 +191,7 @@ export function FormatSelect({ value, options, onChange, label, disabled, displa
       <ul
         ref={listRef}
         id={listId}
-        className="select__list"
+        className="select__list keep-motion"
         role="listbox"
         aria-label={label}
         popover="manual"

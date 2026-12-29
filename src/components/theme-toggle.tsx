@@ -24,11 +24,15 @@ export function ThemeToggle() {
 
   const toggle = () => {
     const next = isNight() ? "light" : "dark";
-    document.documentElement.dataset.mode = next;
-    try {
-      localStorage.setItem("mode", next);
-    } catch {}
-    window.dispatchEvent(new Event("modechange"));
+    const apply = () => {
+      document.documentElement.dataset.mode = next;
+      try {
+        localStorage.setItem("mode", next);
+      } catch {}
+      window.dispatchEvent(new Event("modechange"));
+    };
+    if (document.startViewTransition) document.startViewTransition(apply);
+    else apply();
   };
 
   return (
