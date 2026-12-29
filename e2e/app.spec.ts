@@ -47,7 +47,7 @@ test.describe("front desk", () => {
     await addFiles(page, "sample.png");
     await page.getByRole("combobox", { name: "Convert all files to" }).click();
     const options = await page.getByRole("option").allTextContents();
-    expect(options).toEqual(["jpg", "webp", "avif", "gif", "bmp", "tiff", "ico", "svg (traced)", "svg (embedded)", "pdf"]);
+    expect(options).toEqual(["jpg", "pdf", "webp", "avif", "gif", "bmp", "tiff", "ico", "svg (traced)", "svg (embedded)"]);
   });
 
   test("selects a format with the keyboard", async ({ page }) => {
@@ -58,11 +58,11 @@ test.describe("front desk", () => {
     await page.keyboard.press("Enter");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
-    await expect(select).toHaveText("webp");
+    await expect(select).toHaveText("pdf");
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
     await expect(select).toHaveAttribute("aria-expanded", "false");
-    await expect(select).toHaveText("webp");
+    await expect(select).toHaveText("pdf");
   });
 
   test("accepts files dropped on the page", async ({ page }) => {
