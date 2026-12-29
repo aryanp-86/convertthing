@@ -1140,7 +1140,7 @@
 }
 .quality-popup output {
   flex: none;
-  min-width: 11.5ch;
+  min-width: 13.5ch;
   white-space: nowrap;
   text-align: center;
   font-variant-numeric: tabular-nums;

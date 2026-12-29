@@ -222,7 +222,7 @@ test.describe("quality", () => {
     await addFiles(page, "sample.jpg");
     await pick(page, "Convert all files to", "png");
     await expect(quality(page)).toHaveCount(0);
-    await pick(page, "Convert all files to", "jpg");
+    await pick(page, "Convert all files to", "webp");
     await expect(quality(page)).toBeVisible();
     await addFiles(page, "sample.md");
     await expect(quality(page)).toHaveCount(0);
@@ -341,5 +341,104 @@ test.describe("quality", () => {
     await slider(page).fill("72");
     await expect(dialog(page).locator("output")).toHaveText(WITH_SIZE);
     await expect(quality(page)).toHaveText(WITH_SIZE);
+  });
+
+  test("slider commits to the trigger shortly after input and resets a finished run", async ({ page }) => {
+    await openApp(page);
+    await addFiles(page, "sample.png");
+    await pick(page, "Convert all files to", "jpg");
+    await chooseCustom(page);
+    await slider(page).fill("55");
+    await expect(dialog(page).locator("output")).toContainText(/^55%/);
+    await expect(quality(page)).toHaveText(/^55%/);
+    await convertAndDownload(page);
+    await expect(page.getByRole("button", { name: "Download", exact: true })).toBeEnabled({ timeout: 5000 });
+    await chooseCustom(page);
+    await expect(dialog(page)).toBeVisible();
+    await slider(page).fill("56");
+    await expect(page.getByRole("button", { name: "Convert 1 file", exact: true })).toBeEnabled();
+    await expect(quality(page)).toHaveText(/^56%/);
+  });
+
+  test.describe("on a desktop screen", () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test("the popup sits above the quality trigger with its arrow on the trigger", async ({ page }) => {
+      await openApp(page);
+      await addFiles(page, "sample.png");
+      await pick(page, "Convert all files to", "jpg");
+      await chooseCustom(page);
+      await expect(dialog(page)).toBeVisible();
+      const popup = (await dialog(page).boundingBox())!;
+      const trigger = (await quality(page).boundingBox())!;
+      const arrow = (await page.locator(".quality-popup__arrow").boundingBox())!;
+      expect(popup.y + popup.height).toBeLessThanOrEqual(trigger.y);
+      expect(Math.abs(arrow.x + arrow.width / 2 - (trigger.x + trigger.width / 2))).toBeLessThanOrEqual(2);
+    });
+
+    test("the popup keeps its width while the slider and sizes change", async ({ page }) => {
+      await openApp(page);
+      await addFiles(page, "sample.png");
+      await pick(page, "Convert all files to", "jpg");
+      await chooseCustom(page);
+      await expect(dialog(page)).toBeVisible();
+      const widths = [(await dialog(page).boundingBox())!.width];
+      for (const value of ["20", "55", "90"]) {
+        await slider(page).fill(value);
+        await page.waitForTimeout(100);
+        widths.push((await dialog(page).boundingBox())!.width);
+      }
+      await expect(dialog(page).locator("[data-pending]")).toHaveCount(0);
+      widths.push((await dialog(page).boundingBox())!.width);
+      expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+    });
+
+    test("the footer has no count and keeps its controls on one row", async ({ page }) => {
+      await openApp(page);
+      await addFiles(page, "sample.png", "sample.jpg", "sample.webp");
+      await pick(page, "Convert all files to", "jpg");
+      await expect(page.locator(".panel__count")).toHaveCount(0);
+      const button = page.getByRole("button", { name: "Convert 3 files", exact: true });
+      await expect(button).toBeVisible();
+      const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
+      const middles = [
+        middle(await quality(page).boundingBox()),
+        middle(await page.getByRole("combobox", { name: "Convert all files to" }).boundingBox()),
+        middle(await button.boundingBox()),
+      ];
+      expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
+    });
+
+    test("trigger labels are not clipped", async ({ page }) => {
+      await openApp(page);
+      await addFiles(page, "sample.webp");
+      const clipped = (trigger: import("@playwright/test").Locator) =>
+        trigger.locator("> span").evaluate((el) => el.scrollHeight > el.clientHeight);
+      const target = page.getByRole("combobox", { name: "Convert all files to" });
+      await pick(page, "Convert all files to", "png");
+      expect(await clipped(target)).toBe(false);
+      await pick(page, "Convert all files to", "jpg");
+      expect(await clipped(target)).toBe(false);
+      await expect(quality(page)).toBeVisible();
+      expect(await clipped(quality(page))).toBe(false);
+    });
+  });
+
+  test.describe("on a phone screen", () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test("Downloaded stays on one line", async ({ page }) => {
+      await openApp(page);
+      await addFiles(page, "sample.png");
+      await pick(page, "Convert all files to", "bmp");
+      await convertAndDownload(page);
+      const done = page.locator(".btn__done");
+      await expect(done).toBeVisible();
+      const { height, lineHeight } = await done.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { height: el.getBoundingClientRect().height, lineHeight: parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 };
+      });
+      expect(height).toBeLessThan(lineHeight * 1.6);
+    });
   });
 });

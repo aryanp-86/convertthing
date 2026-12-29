@@ -5,7 +5,7 @@ test.describe("audio conversion", () => {
     await openApp(page);
     await addFiles(page, "sample.wav");
     await expect(row(page, "sample.wav").locator(".ext-tag")).toHaveText("wav");
-    await expect(page.getByText("1 audio file", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Convert 1 file", exact: true })).toBeVisible();
     await page.getByRole("combobox", { name: "Convert all files to" }).click();
     expect(await page.getByRole("option").allTextContents()).toEqual(["mp3", "ogg", "flac", "aac", "m4a"]);
   });
@@ -36,7 +36,7 @@ test.describe("video conversion", () => {
     await openApp(page);
     await addFiles(page, "sample.webm");
     await expect(row(page, "sample.webm").locator(".ext-tag")).toHaveText("webm");
-    await expect(page.getByText("1 video", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Convert 1 file", exact: true })).toBeVisible();
     await page.getByRole("combobox", { name: "Convert all files to" }).click();
     const options = await page.getByRole("option").allTextContents();
     expect(options).toEqual(expect.arrayContaining(["mp4", "gif", "mp3"]));

@@ -65,7 +65,7 @@ test.describe("data conversion", () => {
   test("zips several data files", async ({ page }) => {
     await openApp(page);
     await addFiles(page, "sample.json", "sample.yaml");
-    await expect(page.getByText("2 data files", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Convert 2 files", exact: true })).toBeVisible();
     await pick(page, "Convert all files to", "csv");
     const download = await convertAndDownload(page);
     const files = await unzip(download);
